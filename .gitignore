@@ -1,0 +1,19 @@
+# Machine state and confidential material
+private/
+.env*
+!.env.example
+*.local
+*.pem
+*.key
+*.log
+*.bak*
+*.sqlite*
+*.db
+**/providers/
+**/releases/
+**/backups/
+**/config.yaml
+**/subscription.yaml
+__pycache__/
+.venv/
+.DS_Store

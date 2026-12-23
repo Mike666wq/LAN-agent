@@ -1,0 +1,19 @@
+[Unit]
+Description=Mint on-demand LAN IPv4 gateway via mihomo Meta
+After=network-online.target docker.service mihomo.service mint-client-dns.service nftables.service
+Wants=network-online.target
+PartOf=docker.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/mint-gateway apply
+ExecReload=/usr/local/sbin/mint-gateway apply
+Restart=on-failure
+RestartSec=10s
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

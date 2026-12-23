@@ -1,0 +1,96 @@
+#!/usr/bin/python3
+"""LAN or single-device IPv4 gateway for mint. Run as root."""
+import sys, os, fcntl, subprocess as sp, ipaddress, json, pathlib, tempfile, time
+P=pathlib.Path
+os.environ['PATH']='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+base=P('/opt/mint-gateway'); state=base/'client'; lock=open('/run/mint-gateway.lock','a'); fcntl.flock(lock,fcntl.LOCK_EX)
+def run(cmd,stdin=None,check=True):
+    p=sp.run(cmd.split(),input=stdin,text=True,capture_output=True,timeout=15)
+    if check and p.returncode: raise RuntimeError(cmd+' '+p.stderr.strip())
+    return p.stdout.strip()
+LAN='192.168.31.0/24'
+def addr(x):
+    if x==LAN:return x
+    ip=ipaddress.IPv4Address(x)
+    if ip not in ipaddress.ip_network('192.168.31.0/24') or int(ip)%256 in (0,1,60,203,204,255): raise ValueError('Only a dedicated LAN test client is allowed')
+    return str(ip)
+def save(ip):
+    tmp=base/'client.new';tmp.write_text(ip+'\n');tmp.replace(state)
+def sysctl(k,v):run(f'sysctl -qw net.ipv4.conf.{k}.send_redirects={v}')
+def chain(test):return ('MGW_TEST','mint_gateway_test','mgwlab0') if test else ('MGW_LAN','mint_gateway','wlo1')
+def guard(ip,test=False):
+    ch,tab,dev=chain(test);exists='table ip '+tab in run('nft list tables').splitlines()
+    code=('delete table ip '+tab+'\n') if exists else ''
+    if ip:
+        code+=f'''table ip {tab} {{
+ chain guard {{
+  type filter hook forward priority -12; policy accept;
+  iifname "{dev}" ip saddr {ip} ct status dnat return
+  iifname "{dev}" ip saddr {ip} oifname != "Meta" counter drop
+ }}
+}}
+'''
+    if code:run('nft -f -',code)
+def allow(ip,test=False):
+    ch,tab,dev=chain(test); rules=run('iptables -w 4 -S').splitlines(); jump=f'-j {ch}'
+    lines=['*filter']; exists=f'-N {ch}' in rules
+    if ip:
+        if '-N DOCKER-USER' not in rules or '-A FORWARD -j DOCKER-USER' not in rules:raise RuntimeError('Docker hook missing')
+        if not exists:lines.append(f'-N {ch}')
+        lines.extend([f'-F {ch}',f'-A {ch} -i {dev} -o Meta -s {ip} -p tcp -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT',f'-A {ch} -i {dev} -o Meta -s {ip} -p udp -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT',f'-A {ch} -i Meta -o {dev} -d {ip} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT'])
+        if f'-A DOCKER-USER {jump}' not in rules:lines.append(f'-I DOCKER-USER 1 {jump}')
+    elif exists:
+        if f'-A DOCKER-USER {jump}' in rules:lines.append(f'-D DOCKER-USER {jump}')
+        lines.extend([f'-F {ch}',f'-X {ch}'])
+    else:return
+    run('iptables-restore -w 4 --noflush','\n'.join(lines+['COMMIT','']))
+def apply(ip):
+    if ip:
+        guard(ip);sysctl('all',0);sysctl('wlo1',0)
+        if run('sysctl -n net.ipv4.ip_forward')!='1':raise RuntimeError('IPv4 forwarding disabled')
+        allow(ip)
+    else:
+        allow('');guard('')
+        if (base/'redirects').exists():
+            for k,v in json.loads((base/'redirects').read_text()).items():sysctl(k,v)
+            (base/'redirects').unlink()
+def test():
+    ns='mgw-lab';dev='mgwlab0';ip='192.0.2.2';prefix='ip netns exec '+ns+' '; policy='pref 8001 iif mgwlab0 to 1.1.1.1/32 lookup main'; added=False;link=False
+    if any(x in run('iptables -S') for x in ['MGW_TEST']) or 'mint_gateway_test' in run('nft list tables') or '8001:' in run('ip rule') or '192.0.2.' in run('ip route show table main'):raise RuntimeError('lab conflict')
+    run('ip netns add '+ns)
+    try:
+        run('ip link add mgwlab0 type veth peer name mgwlab1 netns '+ns);link=True
+        run('ip addr add 192.0.2.1/30 dev mgwlab0');run('ip link set mgwlab0 up');run(prefix+'ip link set lo up');run(prefix+'ip addr add 192.0.2.2/30 dev mgwlab1');run(prefix+'ip link set mgwlab1 up');run(prefix+'ip route add default via 192.0.2.1')
+        guard('192.0.2.0/30',True);allow('192.0.2.0/30',True);print(run('ip route get 1.1.1.1 from 192.0.2.2 iif mgwlab0'))
+        for h in ('www.google.com','r.inews.qq.com','www.cloudflare.com','chatgpt.com','claude.ai','x.com'):
+            ans=run('dig @192.168.31.60 '+h+' A +short +time=4 +tries=1');ips=[x for x in ans.splitlines() if x.count('.')==3 and x.replace('.','').isdigit()]
+            if not ips:print(h,'DNS failed');continue
+            url='https://'+h+('/api/ip2city' if h=='r.inews.qq.com' else '/' if h=='www.google.com' else '/cdn-cgi/trace')
+            print(h,ips[0],run(prefix+f'curl -q --noproxy * --resolve {h}:443:{ips[0]} -sS -m 7 -o /dev/null -w %{{http_code}} {url}',check=False),flush=True)
+        stun=run('dig @192.168.31.60 stun.cloudflare.com A +short +time=3 +tries=1').splitlines()[-1];ipaddress.IPv4Address(stun)
+        run(prefix+'python3 - '+stun,"import socket,os,sys,struct\ns=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(5);q=struct.pack('!HHI',1,0,0x2112a442)+os.urandom(12);s.sendto(q,(sys.argv[1],3478));assert s.recv(1024)[8:20]==q[8:20]\n");print('STUN OK');print(run('iptables -nvL MGW_TEST'))
+        run('ip rule add '+policy);added=True;print(run('ip route get 1.1.1.1 from 192.0.2.2 iif mgwlab0'));run(prefix+'curl -q --noproxy * -s -m 2 -o /dev/null https://1.1.1.1/',check=False);print(run('nft list table ip mint_gateway_test'))
+    finally:
+        if added:run('ip rule del '+policy,check=False)
+        if link:run('ip link del mgwlab0',check=False)
+        run('ip netns del '+ns,check=False);allow('',True);guard('',True)
+cmd=sys.argv[1] if len(sys.argv)>1 else 'status'; current=addr(state.read_text().strip()) if state.exists() and state.read_text().strip() else ''
+if cmd=='test':test()
+elif cmd=='apply':apply(current)
+elif cmd=='add':
+    ip=addr(sys.argv[2]);
+    if current and current!=ip and LAN not in (ip,current):sys.exit('Use rollback first')
+    if not current:(base/'redirects').write_text(json.dumps({k:run(f'sysctl -n net.ipv4.conf.{k}.send_redirects') for k in ['all','wlo1']}))
+    try:apply(ip);save(ip)
+    except Exception:apply(current);raise
+elif cmd in ['del','rollback']:
+    if cmd=='del' and addr(sys.argv[2])!=current:sys.exit('IP mismatch')
+    apply('');save('');print('Gateway rules removed; redirects restored')
+elif cmd in ['status','list','check']:
+    print('client:',current or 'none');print(run('systemctl is-active mihomo mint-client-dns docker'));print(run('sysctl net.ipv4.ip_forward net.ipv4.conf.all.send_redirects net.ipv4.conf.wlo1.send_redirects'))
+    if current:
+        for src in (['192.168.31.31','192.168.31.177'] if current==LAN else [current]):
+            print(run(f'ip route get 1.1.1.1 from {src} iif wlo1'))
+        print(run('iptables -nvL MGW_LAN'));print(run('nft list table ip mint_gateway'))
+    if cmd=='check':print(run('dig @192.168.31.60 www.google.com +short +time=4 +tries=1'))
+else:sys.exit('status | list | check | add IP-or-192.168.31.0/24 | del IP | rollback | test | apply')

@@ -1,0 +1,14 @@
+[Unit]
+After=network-online.target mihomo.service
+Wants=network-online.target mihomo.service
+Description=Private DNS forwarder for mint clients
+[Service]
+UMask=0077
+Type=simple
+ExecStartPre=/usr/sbin/nft -f /opt/mihomo-migrate/client-dns.nft
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/opt/mihomo-migrate/client-dns.conf --pid-file=/run/mint-client-dns.pid
+ExecStopPost=-/usr/sbin/nft delete table inet mint_client_dns
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

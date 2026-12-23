@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "domain": "localhost",
+      "expect": "DIRECT"
+    },
+    {
+      "domain": "printer.lan",
+      "expect": "DIRECT"
+    },
+    {
+      "domain": "example.org",
+      "expect": "PROXY"
+    }
+  ]
+}

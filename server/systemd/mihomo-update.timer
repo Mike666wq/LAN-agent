@@ -1,0 +1,13 @@
+[Unit]
+After=network-online.target
+Wants=network-online.target
+Description=Daily mihomo subscription refresh
+
+[Timer]
+OnCalendar=*-*-* 04:17:00
+Persistent=true
+RandomizedDelaySec=300
+Unit=mihomo-update.service
+
+[Install]
+WantedBy=timers.target

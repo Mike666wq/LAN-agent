@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "domain": "localhost",
+      "expect": "DIRECT"
+    },
+    {
+      "domain": "printer.lan",
+      "expect": "DIRECT"
+    },
+    {
+      "domain": "example.org",
+      "expect": "日常上网"
+    },
+    {
+      "domain": "grok.x.com",
+      "expect": "AI-Global"
+    },
+    {
+      "domain": "x.com",
+      "expect": "媒体流"
+    },
+    {
+      "domain": "chatgpt.com",
+      "expect": "AI-GPT"
+    },
+    {
+      "domain": "claude.ai",
+      "expect": "AI-Claude"
+    },
+    {
+      "domain": "anthropic.com",
+      "expect": "AI-Claude"
+    },
+    {
+      "domain": "gemini.google.com",
+      "expect": "AI-Gemini"
+    },
+    {
+      "domain": "safebrowsing.googleapis.com",
+      "expect": "DIRECT"
+    },
+    {
+      "domain": "services.googleapis.cn",
+      "expect": "日常上网"
+    },
+    {
+      "domain": "qq.com",
+      "expect": "日常上网"
+    },
+    {
+      "domain": "github.com",
+      "expect": "日常上网"
+    },
+    {
+      "domain": "registry-1.docker.io",
+      "expect": "镜像拉取"
+    },
+    {
+      "domain": "google.com",
+      "expect": "AI-Gemini"
+    },
+    {
+      "domain": "googleapis.com",
+      "expect": "AI-Gemini"
+    },
+    {
+      "domain": "discord.com",
+      "expect": "媒体流"
+    },
+    {
+      "domain": "itunes.apple.com",
+      "expect": "DIRECT"
+    },
+    {
+      "domain": "openai.com",
+      "expect": "AI-GPT"
+    },
+    {
+      "domain": "perplexity.ai",
+      "expect": "AI-Research"
+    }
+  ]
+}

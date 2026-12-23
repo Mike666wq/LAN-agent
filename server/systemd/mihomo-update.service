@@ -1,0 +1,17 @@
+[Unit]
+After=network-online.target
+Wants=network-online.target
+Description=Mihomo subscription update (fetch + regenerate + validate + reload)
+
+[Service]
+UMask=0077
+Type=oneshot
+EnvironmentFile=/etc/mihomo/update.env
+User=root
+Group=root
+WorkingDirectory=/opt/mihomo-migrate
+ExecStart=/opt/mihomo-migrate/update.sh
+Restart=no
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mihomo-update
