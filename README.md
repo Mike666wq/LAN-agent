@@ -27,6 +27,7 @@ flowchart LR
 | 在全新 Linux 主机安装、升级、管理面板或恢复备份 | [服务端部署](docs/deployment.md) |
 | 启用网关、接入终端、管理 Mac PAC 守护或排查断网 | [运行维护](docs/operations.md) |
 | 在外用 Mac 经 UU 远程接入家里的 mint | [两条 TCP 映射与验收](docs/uu-remote.md) · [Clash Verge 配置](macos/mint-UU-mac.yaml) |
+| 校园网登录页被拒绝、Docker 网桥与认证地址冲突 | [按需启用认证通道](docs/campus-portal.md) |
 | 检查信任边界和提交隐私 | [安全说明](SECURITY.md) |
 
 ## 选择部署方式

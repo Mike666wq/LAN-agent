@@ -95,6 +95,10 @@ launchctl bootstrap "gui/$(id -u)" "$agent"
 
 停用时先 `launchctl bootout "gui/$(id -u)/local.lan-agent.pac-guard"`，将该 plist 移出 LaunchAgents，恢复原网络设置。仅关闭面板开关可能在 60 秒后被恢复。日志 `~/.config/lan-agent/logs/pac-guard.log`，查 RESTORED、SKIP、FAILED。PAC 被关闭与某应用启动时间接近，只说明时序相关。
 
+## 校园网认证
+
+认证页与 Docker 地址冲突或被守卫拦截时，参考[专用路由、端口与回退](campus-portal.md)。认证例外默认关闭。
+
 ## 故障定位与回退
 
 | 现象 | 按顺序核对 |
