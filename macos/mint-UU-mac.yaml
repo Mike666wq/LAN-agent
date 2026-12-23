@@ -1,0 +1,51 @@
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+ipv6: false
+find-process-mode: strict
+
+tun:
+  enable: true
+  stack: gvisor
+  auto-route: true
+  auto-detect-interface: true
+  dns-hijack:
+    - any:53
+    - tcp://any:53
+
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - '*.local'
+    - '*.lan'
+    - localhost
+  nameserver:
+    - tcp://127.0.0.1:15353
+
+proxies:
+  - name: mint-UU
+    type: socks5
+    server: 127.0.0.1
+    port: 7898
+    udp: false
+
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [mint-UU]
+
+rules:
+  - PROCESS-NAME-REGEX,(?i)^UURemote.*$,DIRECT
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,224.0.0.0/4,DIRECT,no-resolve
+  - DOMAIN-SUFFIX,local,DIRECT
+  - NETWORK,UDP,REJECT
+  - MATCH,PROXY

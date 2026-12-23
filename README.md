@@ -26,6 +26,7 @@ flowchart LR
 | 看懂 18 个组、Google 例外、节点回退和 DNS 出口 | [策略设计与现网对照](docs/policy.md) |
 | 在全新 Linux 主机安装、升级、管理面板或恢复备份 | [服务端部署](docs/deployment.md) |
 | 启用网关、接入终端、管理 Mac PAC 守护或排查断网 | [运行维护](docs/operations.md) |
+| 在外用 Mac 经 UU 远程接入家里的 mint | [两条 TCP 映射与验收](docs/uu-remote.md) · [Clash Verge 配置](macos/mint-UU-mac.yaml) |
 | 检查信任边界和提交隐私 | [安全说明](SECURITY.md) |
 
 ## 选择部署方式

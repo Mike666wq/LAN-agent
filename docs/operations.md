@@ -72,6 +72,10 @@ nft list table ip mint_gateway
 2. 需要更多应用和 UDP 时，将 `http://192.168.31.60:8080/client-upstream.yaml` 导入 Clash Verge，允许 TUN，关闭会替换模板 DNS 的覆写。Fake-IP 留在 Mac，LAN 和可选 EasyTier 两个 SOCKS5 地址从隧道路由排除。DNS 列表中的两个地址不保证严格主备顺序。SOCKS5 fallback 的探测与 DNS 查询是两件事。未验证组网路径时不要依赖它离家使用。
 3. Mac 也可以只改网关与 DNS，关闭本地 TUN、PAC 和守护后再验证。多个入口并用时，应用可能先连 7897，不能据此判断透明链路。
 
+### 外网使用 UU 远程
+
+外出时可通过家中 Mac mini 将 mint 的混合代理和 DNS 映射到外部 Mac 的回环端口。选择 [UU 专用 TCP 配置](../macos/mint-UU-mac.yaml)，按 [接入与恢复指南](uu-remote.md) 先验证映射再启动 TUN。
+
 ### 可选的 PAC 守护
 
 仅建议在常驻可信 LAN 的 Mac 上启用。该脚本根据默认路由选择网络服务，检查地址与启用状态，尝试 GET 成功后写回并复读。它不能验证 HTTP 服务器身份或 PAC 内容。漫游到另一个同地址网络有风险。已有同类守护时不要再安装第二份。以下操作从仓库根目录执行，`--check` 仅报告状态，LaunchAgent 会修改代理设置。

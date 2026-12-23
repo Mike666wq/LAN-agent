@@ -19,6 +19,16 @@ spec = importlib.util.spec_from_file_location('generator', SERVER / 'gen-config.
 gen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gen)
 node = b'proxies: [{name: test-node, type: socks5, server: 127.0.0.1, port: 1080}]'
+uu_path = ROOT / 'macos/mint-UU-mac.yaml'
+uu = yaml.safe_load(uu_path.read_bytes())
+assert uu['mode'] == 'rule' and uu['tun']['enable'] and not uu['allow-lan']
+assert uu['dns']['nameserver'] == ['tcp://127.0.0.1:15353']
+assert uu['dns']['enhanced-mode'] == 'fake-ip' and not uu['dns'].get('fallback')
+assert uu['proxies'] == [dict(name='mint-UU', type='socks5', server='127.0.0.1', port=7898, udp=False)]
+assert uu['proxy-groups'][0]['proxies'] == ['mint-UU']
+assert uu['rules'][0] == 'PROCESS-NAME-REGEX,(?i)^UURemote.*$,DIRECT'
+assert uu['rules'][-2:] == ['NETWORK,UDP,REJECT', 'MATCH,PROXY']
+print('UU TCP profile OK')
 core = os.environ.get('MIHOMO_BIN')
 with tempfile.TemporaryDirectory(dir=ROOT) as directory:
     home = gen.HOME = Path(directory)
@@ -60,7 +70,7 @@ with tempfile.TemporaryDirectory(dir=ROOT) as directory:
         subprocess.run([sys.executable, str(SERVER / 'test-rules.py'), '--config', str(config),
                         '--cases', str(SERVER / cases)], check=True)
         if core:
-            for path in (config, SERVER / 'templates/client-upstream.yaml'):
+            for path in (config, SERVER / 'templates/client-upstream.yaml', uu_path):
                 subprocess.run([core, '-t', '-d', str(home), '-f', str(path)], check=True, timeout=40)
     for invalid in (b'proxies: []', b'proxies: [{name: bad}]'):
         try:
