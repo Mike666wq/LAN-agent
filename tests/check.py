@@ -118,6 +118,7 @@ with tempfile.TemporaryDirectory(dir=ROOT) as directory:
 gw_script = ROOT / 'gateway/mint-gateway'
 gw_src = gw_script.read_text(encoding='utf-8')
 assert 'ET_DEV' in gw_src and '10.100.0.0/24' in gw_src and 'o Meta -s {ET_CIDR}' in gw_src
+assert 'mihomo_local_bypass' in gw_src
 compile(gw_src, str(gw_script), 'exec')
 for rel in ('easytier/default.conf.example', 'easytier/easytier-nat.nft',
             'easytier/easytier-nat.service-dropin.conf', 'docs/easytier-home-gateway.md'):

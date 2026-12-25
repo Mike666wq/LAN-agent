@@ -6,7 +6,9 @@
 
 ```mermaid
 flowchart LR
-    Phone[手机 · 电视] -->|网关| Meta[Linux Meta TUN]
+    Phone[局域网手机 · 电视] -->|网关| Meta[Linux Meta TUN]
+    Away[在外手机 · 平板<br/>home-agent] -->|EasyTier P2P / 中转| ET[et0 10.100.0.2]
+    ET -->|":7897 / Meta"| Meta
     Mac[Mac] -->|PAC 或 SOCKS5| Port[7897]
     Phone -->|DNS| Local[53 → 1053]
     Meta --> Rules[mihomo]
@@ -44,6 +46,7 @@ flowchart LR
 | `wlo1` / `Meta` | 物理网卡与 TUN |
 | `7897` / `8080` | HTTP、SOCKS5 混合端口与客户端文件服务 |
 | `127.0.0.1:9090` | 公开配置的控制器，建议经 SSH 隧道管理 |
+| `10.100.0.0/24` / `10.100.0.2` / `11010` | EasyTier 回家组网示例网段、mint 虚拟 IP 与监听端口 |
 
 公开版提供 [529 条规则](server/policy.json)，生成 535 条 DNS 策略。生产统计还包含私有例外与订阅规则，不能把公开版直接覆盖到生产机。规则组名称不承诺出口国家。IPv6、其他 VPN 及蜂窝网络不在本项目的 IPv4 转发保护范围内。
 
@@ -55,6 +58,8 @@ flowchart LR
 python3 -B tests/check.py
 bash -n server/update.sh
 bash -n macos/pac-guard.sh
+# 运行 Android home-agent 纯 Java 单元测试（需 JDK 17 与 Android SDK API 34）
+(cd android/home-agent && ./build.sh --test)
 # 使用本机核心及只读数据目录，包含 Country.mmdb、geoip.dat、geosite.dat
 MIHOMO_BIN=/usr/local/bin/mihomo MIHOMO_DATA=/etc/mihomo python3 -B tests/check.py
 ```
