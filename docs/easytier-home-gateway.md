@@ -24,29 +24,32 @@ flowchart LR
      ```bash
      systemctl daemon-reload && systemctl restart easytier@default
      ```
-4. **网关防火墙放行 `et0 ↔ Meta` 与 `et0 ↔ wlo1`**：
+4. **网关防火墙放行 `et0 ↔ Meta` 与 `et0 ↔ wlo1`，并修复 Mihomo 访问本机 Docker 端口**：
    - 更新 `/opt/mint-gateway/mint-gateway` 为仓库最新版 [`gateway/mint-gateway`](../gateway/mint-gateway) 并执行：
      ```bash
      /opt/mint-gateway/mint-gateway apply
      ```
    - 若 `mint` 上存在 `8001:` 策略路由排除中转服务器 IP，`mint-gateway` 会自动为局域网客户端补充对称转发与 masquerade 规则。
+   - 同时会在 `nat/OUTPUT` 顶部插入 `-m cgroup --path system.slice/mihomo.service -m addrtype --dst-type LOCAL -j RETURN`，避免 Mihomo（`interface-name: wlo1`）访问本机 Docker 映射端口时被 Docker DNAT 到桥接网段后错发 `wlo1` 导致 `502`/超时。
 
 > 服务端验证：从另一台 EasyTier 节点测试 `10.100.0.2:7897` 与 `192.168.31.60:7897` 应可达，并能通过 `curl -x http://10.100.0.2:7897 https://www.baidu.com` 返回 `200 OK`。
 
 ## 2. 推荐客户端：`home-agent`（Android ARM64）
 
-本仓库提供独立精简版 Android 客户端 [`android/home-agent/`](../android/home-agent/)（约 8.5 MB，无 Root），可从 GitHub **Releases** 下载 `home-agent-v1.0.0-arm64.apk`（附 `SHA256SUMS.txt`）。
+本仓库提供独立精简版 Android 客户端 [`android/home-agent/`](../android/home-agent/)（约 8.1 MB，无 Root），可从 GitHub **Releases** 下载 `home-agent-v1.0.1-arm64.apk`（附 `SHA256SUMS.txt`）。
 
 **为什么推荐 `home-agent` 而不是只填官方 EasyTier App 的出口节点？**
 - 官方 Android EasyTier App 目前没有自定义上游 DoH/DNS 选项，且系统「私人 DNS」会绕过 VPN 在 5G 裸网卡探测 `dns.google:853` / `one.one.one.one:853`，在国内蜂窝网络下会持续报错或发生 DNS 污染。
 - `home-agent` 内部采用 **Android `VpnService` + `hev-socks5-tunnel`（内置 `mapdns`）+ EasyTier 2.6.4 `--no-tun`**：
   - 域名查询直接由 `mapdns` 映射后通过 SOCKS5 **原样交给家中 Mint Mihomo 做远程解析**，5G/Wi-Fi 全 App **零 DNS 污染**。
   - 启动前自动用 Android `InetAddress` 预解析中转域名与 STUN IPv4（避开 Android 缺少 `/etc/resolv.conf` 导致静态 musl 二进制解析超时的问题），并禁用 `SO_BINDTODEVICE("lo")` 兼容旧内核（如 Linux 4.4）。
-  - 在家局域网自动优先直连 `192.168.31.60:11010`（延迟 <10ms），在外自动走预解析的中转地址。
+  - 在家局域网自动优先直连 `192.168.31.60:11010`（延迟 <10ms），并在局域网内探测 Mihomo `:7897` 避免频繁触碰 EasyTier `:11010` 监听日志；在外自动走预解析的中转地址。
+  - 每台设备首次启动自动生成并持久化唯一 `--machine-id <UUID>`，避免 Android 缺少 `/etc/machine-id` 导致多设备身份抖动。
+  - 配置弹窗内建 `/24` 网段一致性警告（防止虚拟 IP 与网关 IP 不同网段导致回包无法路由），且运行中保存配置会自动重启回家网关。
   - `network_secret` 使用 `AndroidKeyStore` AES-256-GCM 硬件加密保存，不写入明文文件。
 
 **首次使用步骤**：
-1. 安装 `home-agent-v1.0.0-arm64.apk` 并打开。
+1. 安装 `home-agent-v1.0.1-arm64.apk` 并打开。
 2. 点击 **配置**，填写：
    - **EasyTier 网络名**：与服务端 `network_name` 一致。
    - **EasyTier 网络密钥**：与服务端 `network_secret` 一致（可在服务端执行 `grep network_secret /opt/easytier/config/default.conf` 查看）。

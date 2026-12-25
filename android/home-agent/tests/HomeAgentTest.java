@@ -119,6 +119,20 @@ public final class HomeAgentTest {
             check("parseEasyTierNodeTable",
                     node != null && "192.168.31.0/24".equals(node.proxyCidrs) && "mint".equals(node.hostname));
 
+            check("isSameIpv4Slash24 matches same /24 with or without CIDR",
+                    HomeAgentStore.isSameIpv4Slash24("10.100.0.14/24", "10.100.0.2")
+                            && HomeAgentStore.isSameIpv4Slash24("10.100.0.14", "10.100.0.20/24")
+                            && !HomeAgentStore.isSameIpv4Slash24("10.200.0.20/24", "10.100.0.2")
+                            && !HomeAgentStore.isSameIpv4Slash24("invalid", "10.100.0.2")
+                            && !HomeAgentStore.isSameIpv4Slash24("10.100.0.999", "10.100.0.2"));
+
+            List<String> midArgs = HomeAgentStore.buildNotunArgs(
+                    "/lib/libeasytier.so", def, "topSecret123", HomeAgentStore.DEFAULT_RPC_BIND,
+                    Arrays.asList("tcp://192.0.2.10:11010"), Arrays.asList("198.51.100.1:3478"), "device-uuid-5678");
+            int midIdx = midArgs.indexOf("--machine-id");
+            check("7-arg buildNotunArgs emits --machine-id",
+                    midIdx >= 0 && midIdx + 1 < midArgs.size() && "device-uuid-5678".equals(midArgs.get(midIdx + 1)));
+
             System.out.println("PASS: HomeAgentTest (" + passed + " checks)");
         } finally {
             deleteRec(tmpDir);

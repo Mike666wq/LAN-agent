@@ -265,11 +265,17 @@ final class HomeAgentStore {
     }
 
     static List<String> buildNotunArgs(String binPath, Config cfg, String secret, String rpcBind) {
-        return buildNotunArgs(binPath, cfg, secret, rpcBind, cfg.peerList(), Collections.emptyList());
+        return buildNotunArgs(binPath, cfg, secret, rpcBind, cfg.peerList(), Collections.emptyList(), "");
     }
 
     static List<String> buildNotunArgs(String binPath, Config cfg, String secret, String rpcBind,
                                        List<String> effectivePeers, List<String> stunServers) {
+        return buildNotunArgs(binPath, cfg, secret, rpcBind, effectivePeers, stunServers, "");
+    }
+
+    static List<String> buildNotunArgs(String binPath, Config cfg, String secret, String rpcBind,
+                                       List<String> effectivePeers, List<String> stunServers,
+                                       String machineId) {
         List<String> cmd = new ArrayList<>();
         cmd.add(binPath);
         cmd.add("--console-log-level");
@@ -281,6 +287,10 @@ final class HomeAgentStore {
         cmd.add(cfg.localVirtualIp);
         cmd.add("--hostname");
         cmd.add(cfg.hostname);
+        if (machineId != null && !machineId.trim().isEmpty()) {
+            cmd.add("--machine-id");
+            cmd.add(machineId.trim());
+        }
         cmd.add("--network-name");
         cmd.add(cfg.networkName);
         if (secret != null && !secret.isEmpty()) {
@@ -365,6 +375,36 @@ final class HomeAgentStore {
         }
         if (vip.isEmpty() && host.isEmpty()) return null;
         return new MeshNode(vip, host, cidrs, stun);
+    }
+
+    static boolean isSameIpv4Slash24(String a, String b) {
+        String[] pa = parseIpv4Octets(a);
+        String[] pb = parseIpv4Octets(b);
+        if (pa == null || pb == null) return false;
+        return pa[0].equals(pb[0]) && pa[1].equals(pb[1]) && pa[2].equals(pb[2]);
+    }
+
+    private static String[] parseIpv4Octets(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim();
+        int slash = s.indexOf('/');
+        if (slash >= 0) s = s.substring(0, slash).trim();
+        String[] parts = s.split("\\.", -1);
+        if (parts.length != 4) return null;
+        String[] norm = new String[4];
+        for (int i = 0; i < 4; i++) {
+            String p = parts[i].trim();
+            if (p.isEmpty() || p.length() > 3) return null;
+            int v;
+            try {
+                v = Integer.parseInt(p);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+            if (v < 0 || v > 255) return null;
+            norm[i] = String.valueOf(v);
+        }
+        return norm;
     }
 
     static String redactSecrets(String line) {

@@ -27,6 +27,7 @@ import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -47,6 +48,7 @@ import javax.crypto.spec.GCMParameterSpec;
 final class HomeAgentManager {
     private static final String PREFS_NAME = "home_agent_prefs";
     private static final String KEY_ENC_SECRET = "enc_net_secret";
+    private static final String KEY_MACHINE_ID = "et_machine_id";
     private static final String KS_ALIAS = "home_agent_key_v1";
     private static final int MAX_LOG_LINES = 200;
 
@@ -119,6 +121,18 @@ final class HomeAgentManager {
 
     boolean hasSecret() {
         return !loadSecret().isEmpty();
+    }
+
+    synchronized String getOrCreateMachineId() {
+        if (appCtx == null) return "";
+        SharedPreferences sp = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String existing = sp.getString(KEY_MACHINE_ID, "");
+        if (existing != null && !existing.trim().isEmpty()) {
+            return existing.trim();
+        }
+        String created = UUID.randomUUID().toString();
+        sp.edit().putString(KEY_MACHINE_ID, created).apply();
+        return created;
     }
 
     void saveSecret(String secret) {
@@ -251,7 +265,7 @@ final class HomeAgentManager {
         boolean reachable = false;
         if (sameSubnet) {
             try (Socket s = new Socket()) {
-                s.connect(new InetSocketAddress(cfg.gatewayLanIp, 11010), 300);
+                s.connect(new InetSocketAddress(cfg.gatewayLanIp, cfg.mihomoPort), 350);
                 reachable = true;
             } catch (Exception ignored) { }
         }
@@ -376,6 +390,29 @@ final class HomeAgentManager {
         });
     }
 
+    void restartWithActivity(Activity act, Runnable onDone) {
+        worker.execute(() -> {
+            try {
+                stopInternal();
+                appendLog("配置已变更，正在重启回家网关…");
+            } catch (Exception e) {
+                lastError = e.getMessage() == null ? e.toString() : e.getMessage();
+                appendLog("重启停止阶段异常: " + lastError);
+            } finally {
+                running = false;
+                activeMode = null;
+                latestPeers = Collections.emptyList();
+                latestNode = null;
+                notifyListeners();
+            }
+            if (act != null && !act.isFinishing()) {
+                act.runOnUiThread(() -> startWithActivity(act, onDone));
+            } else {
+                startAsync(onDone);
+            }
+        });
+    }
+
     private static String resolveIpv4(String host) {
         if (host == null || host.trim().isEmpty()) return "";
         String h = host.trim();
@@ -425,8 +462,9 @@ final class HomeAgentManager {
         boolean isHome = detectPresenceNow() == Presence.HOME_LAN;
         List<String> effPeers = HomeAgentStore.buildEffectivePeers(cfg, isHome, resolvePeerHosts(cfg));
         List<String> stunIps = resolveDefaultStunServers();
+        String machineId = getOrCreateMachineId();
         List<String> cmd = HomeAgentStore.buildNotunArgs(
-                bin.getAbsolutePath(), cfg, secret, HomeAgentStore.DEFAULT_RPC_BIND, effPeers, stunIps);
+                bin.getAbsolutePath(), cfg, secret, HomeAgentStore.DEFAULT_RPC_BIND, effPeers, stunIps, machineId);
         appendLog("启动 EasyTier --no-tun → " + String.join(",", effPeers)
                 + (isHome ? " [在家直连 Mint]" : " [在外经公网中转]")
                 + " (虚拟 IP " + cfg.localVirtualIp + ")");

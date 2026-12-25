@@ -102,7 +102,7 @@ public final class MainActivity extends Activity {
         brandRow.setOrientation(LinearLayout.HORIZONTAL);
         brandRow.setGravity(Gravity.CENTER_VERTICAL);
         brandRow.addView(text("Home Agent", 22, FG, true), endGap(8));
-        brandRow.addView(badge("v1.0.0", ACCENT, withAlpha(ACCENT, 38)));
+        brandRow.addView(badge("v" + appVersionName(), ACCENT, withAlpha(ACCENT, 38)));
         titleCol.addView(brandRow);
         titleCol.addView(text("EasyTier 回家透明网关 · 零 DNS 污染", 12, MUTED, false), topGap(2));
         header.addView(titleCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -495,35 +495,63 @@ public final class MainActivity extends Activity {
         body.addView(adv, topGap(6));
 
         sv.addView(body);
-        new AlertDialog.Builder(this)
+        AlertDialog dlg = new AlertDialog.Builder(this)
                 .setTitle("回家网关配置")
                 .setView(sv)
-                .setPositiveButton("保存配置", (d, w) -> {
-                    try {
-                        HomeAgentStore.Config next = new HomeAgentStore.Config(
-                                selected[0],
-                                etNetName.getText().toString(),
-                                etPeers.getText().toString(),
-                                etVip.getText().toString(),
-                                etHost.getText().toString(),
-                                etLanGw.getText().toString(),
-                                etEtGw.getText().toString(),
-                                parsePort(etMihomo.getText().toString(), 7897),
-                                parsePort(etPac.getText().toString(), 8080),
-                                parsePort(etSocks.getText().toString(), 10808));
-                        mgr.saveConfig(next);
-                        String newSec = etSecret.getText().toString().trim();
-                        if (!newSec.isEmpty()) mgr.saveSecret(newSec);
-                        Toast.makeText(this, mgr.isRunning()
-                                ? "配置已保存（重启回家网关后生效）"
-                                : "配置已保存", Toast.LENGTH_SHORT).show();
-                        render();
-                    } catch (Exception e) {
-                        Toast.makeText(this, "保存失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                    }
-                })
+                .setPositiveButton("保存配置", null)
                 .setNegativeButton("取消", null)
-                .show();
+                .create();
+        dlg.setOnShowListener(di -> dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String vip = etVip.getText().toString().trim();
+            String etGw = etEtGw.getText().toString().trim();
+            Runnable commitSave = () -> {
+                try {
+                    HomeAgentStore.Config next = new HomeAgentStore.Config(
+                            selected[0],
+                            etNetName.getText().toString(),
+                            etPeers.getText().toString(),
+                            vip,
+                            etHost.getText().toString(),
+                            etLanGw.getText().toString(),
+                            etGw,
+                            parsePort(etMihomo.getText().toString(), 7897),
+                            parsePort(etPac.getText().toString(), 8080),
+                            parsePort(etSocks.getText().toString(), 10808));
+                    boolean wasRunning = mgr.isRunning();
+                    mgr.saveConfig(next);
+                    String newSec = etSecret.getText().toString().trim();
+                    if (!newSec.isEmpty()) mgr.saveSecret(newSec);
+                    dlg.dismiss();
+                    if (wasRunning) {
+                        Toast.makeText(this, "配置已保存，正在自动重启回家网关…", Toast.LENGTH_SHORT).show();
+                        mgr.restartWithActivity(this, () -> ui.post(() -> {
+                            String msg = mgr.isRunning()
+                                    ? ("回家网关已重启 (" + next.mode.label + ")")
+                                    : ("重启失败: " + mgr.lastError());
+                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                            render();
+                        }));
+                    } else {
+                        Toast.makeText(this, "配置已保存", Toast.LENGTH_SHORT).show();
+                        render();
+                    }
+                } catch (Exception e) {
+                    Toast.makeText(this, "保存失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            };
+            if (!HomeAgentStore.isSameIpv4Slash24(vip, etGw)) {
+                new AlertDialog.Builder(this)
+                        .setTitle("网段不一致警告")
+                        .setMessage("本机虚拟 IP (" + vip + ") 与 Mint EasyTier IP (" + etGw
+                                + ") 不在同一 /24 网段，网关回包无法路由导致无网。建议改为同一网段。")
+                        .setPositiveButton("仍要保存", (d2, w2) -> commitSave.run())
+                        .setNegativeButton("返回修改", null)
+                        .show();
+            } else {
+                commitSave.run();
+            }
+        }));
+        dlg.show();
     }
 
     private LinearLayout panel() {
@@ -652,6 +680,15 @@ public final class MainActivity extends Activity {
 
     private static int parsePort(String s, int def) {
         try { return Integer.parseInt(s.trim()); } catch (Exception e) { return def; }
+    }
+
+    private String appVersionName() {
+        try {
+            String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return (v == null || v.trim().isEmpty()) ? "1.0.1" : v.trim();
+        } catch (Exception ignored) {
+            return "1.0.1";
+        }
     }
 
     private void copy(String label, String text) {
