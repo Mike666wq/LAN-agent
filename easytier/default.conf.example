@@ -1,0 +1,51 @@
+# ============================================================
+# EasyTier v2.6.4 Home Gateway Config Example (Linux Mint)
+# Copy to /opt/easytier/config/default.conf and replace placeholders.
+# ============================================================
+
+instance_name = "default"
+hostname = "mint"
+
+dhcp = false
+ipv4 = "10.100.0.2/24"
+
+listeners = [
+    "tcp://0.0.0.0:11010",
+    "udp://0.0.0.0:11010",
+    "wg://0.0.0.0:11011",
+    "ws://0.0.0.0:11011/",
+    "wss://0.0.0.0:11012/",
+]
+
+rpc_portal = "127.0.0.1:15888"
+
+[[peer]]
+uri = "tcp://relay.example.com:11010"
+
+[[peer]]
+uri = "udp://relay.example.com:11010"
+
+[network_identity]
+network_name = "my-home-mesh"
+network_secret = "REPLACE_WITH_STRONG_SECRET"
+
+# Export home LAN subnet to EasyTier peers
+[[proxy_network]]
+cidr = "192.168.31.0/24"
+
+[flags]
+default_protocol = "udp"
+dev_name = "et0"
+enable_encryption = true
+enable_ipv6 = true
+latency_first = false
+enable_exit_node = true
+proxy_forward_by_system = true
+no_tun = false
+use_smoltcp = false
+foreign_network_whitelist = "*"
+disable_p2p = false
+p2p_only = false
+relay_all_peer_rpc = false
+disable_tcp_hole_punching = false
+disable_udp_hole_punching = false

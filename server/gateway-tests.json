@@ -35,7 +35,47 @@
     },
     {
       "domain": "gemini.google.com",
+      "expect": "Gemini-Session"
+    },
+    {
+      "domain": "app.gemini.google.com",
+      "expect": "Gemini-Session"
+    },
+    {
+      "domain": "robinfrontend-pa.googleapis.com",
+      "expect": "Gemini-Session"
+    },
+    {
+      "domain": "signaler-pa.clients6.google.com",
+      "expect": "Gemini-Session"
+    },
+    {
+      "domain": "x.robinfrontend-pa.googleapis.com",
       "expect": "AI-Gemini"
+    },
+    {
+      "domain": "x.signaler-pa.clients6.google.com",
+      "expect": "AI-Gemini"
+    },
+    {
+      "domain": "clients6.google.com",
+      "expect": "AI-Gemini"
+    },
+    {
+      "domain": "generativelanguage.googleapis.com",
+      "expect": "AI-Gemini"
+    },
+    {
+      "domain": "aistudio.google.com",
+      "expect": "AI-Gemini"
+    },
+    {
+      "domain": "cloudcode-pa.googleapis.com",
+      "expect": "Antigravity"
+    },
+    {
+      "domain": "antigravity.google.com",
+      "expect": "Antigravity"
     },
     {
       "domain": "safebrowsing.googleapis.com",

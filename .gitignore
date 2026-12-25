@@ -17,3 +17,6 @@ private/
 __pycache__/
 .venv/
 .DS_Store
+android/home-agent/libs-arm64/
+android/home-agent/build/
+*.apk

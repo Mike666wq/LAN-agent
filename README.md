@@ -28,6 +28,7 @@ flowchart LR
 | 启用网关、接入终端、管理 Mac PAC 守护或排查断网 | [运行维护](docs/operations.md) |
 | 在外用 Mac 经 UU 远程接入家里的 mint | [两条 TCP 映射与验收](docs/uu-remote.md) · [Clash Verge 配置](macos/mint-UU-mac.yaml) |
 | 校园网登录页被拒绝、Docker 网桥与认证地址冲突 | [按需启用认证通道](docs/campus-portal.md) |
+| 在外用手机/平板经 EasyTier 复用家中 Mihomo（含零 DNS 污染方案） | [EasyTier 回家透明网关](docs/easytier-home-gateway.md) · [`home-agent` Android 源码](android/home-agent/README.md)（APK 见 Releases） |
 | 检查信任边界和提交隐私 | [安全说明](SECURITY.md) |
 
 ## 选择部署方式
@@ -44,7 +45,7 @@ flowchart LR
 | `7897` / `8080` | HTTP、SOCKS5 混合端口与客户端文件服务 |
 | `127.0.0.1:9090` | 公开配置的控制器，建议经 SSH 隧道管理 |
 
-公开版提供 [524 条规则](server/policy.json)，生成 518 条 DNS 策略。生产统计还包含私有例外与订阅规则，不能把公开版直接覆盖到生产机。规则组名称不承诺出口国家。IPv6、其他 VPN 及蜂窝网络不在本项目的 IPv4 转发保护范围内。
+公开版提供 [529 条规则](server/policy.json)，生成 535 条 DNS 策略。生产统计还包含私有例外与订阅规则，不能把公开版直接覆盖到生产机。规则组名称不承诺出口国家。IPv6、其他 VPN 及蜂窝网络不在本项目的 IPv4 转发保护范围内。
 
 ## 本地验证
 
@@ -62,4 +63,4 @@ MIHOMO_BIN=/usr/local/bin/mihomo MIHOMO_DATA=/etc/mihomo python3 -B tests/check.
 
 ## 许可与上游
 
-本仓库原创代码及文档采用 [MIT License](LICENSE)。[mihomo](https://github.com/MetaCubeX/mihomo)、[metacubexd](https://github.com/MetaCubeX/metacubexd)、[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)、[dnsmasq](https://thekelleys.org.uk/dnsmasq/doc.html)、地理数据库和订阅数据按各自许可使用。仓库不附带这些软件的二进制、私人节点或订阅授权。
+本仓库原创代码及文档采用 [MIT License](LICENSE)。[mihomo](https://github.com/MetaCubeX/mihomo)、[metacubexd](https://github.com/MetaCubeX/metacubexd)、[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)、[dnsmasq](https://thekelleys.org.uk/dnsmasq/doc.html)、[EasyTier](https://github.com/EasyTier/EasyTier)、[hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel)、地理数据库和订阅数据按各自许可使用。Git 仓库不提交这些软件的二进制、私人节点或订阅授权；Release 中的 `home-agent` APK 内置未修改的官方 EasyTier 与 `hev-socks5-tunnel` ARM64 组件。

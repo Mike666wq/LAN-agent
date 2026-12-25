@@ -52,14 +52,50 @@ with tempfile.TemporaryDirectory(dir=ROOT) as directory:
         if mode == 'gateway':
             cases = 'gateway-tests.json'
             assert cfg['tun']['enable'] and cfg['tun']['device'] == 'Meta'
-            groups = {g['name'] for g in cfg['proxy-groups']}
-            assert len(groups) == 18 and len(cfg['proxy-providers']) == (3 if extra else 1)
+            by_name = {g['name']: g for g in cfg['proxy-groups']}
+            groups = set(by_name)
+            assert len(groups) == 20 and len(cfg['proxy-providers']) == (3 if extra else 1)
+            session = by_name['Gemini-Session']
+            assert session['type'] == 'fallback'
+            assert session['proxies'] == ['AI-Gemini-AWS', 'AI-Google-Seoul', 'AI-Gemini-JP']
+            assert session['url'] == 'https://robinfrontend-pa.googleapis.com/'
+            assert session['expected-status'] == '404/200'
+            assert by_name['AI-Gemini-AWS']['use'] == ['regional' if extra else 'primary']
+            pools = ['AI-Google-Seoul', 'AI-Gemini-JP', 'AI-Gemini-AWS']
+            assert by_name['Antigravity']['proxies'] == pools
+            assert by_name['AI-Gemini']['proxies'] == pools[1:] + pools[:1]
+            # The domain matcher skips source conditions, so inspect the generated rules too.
+            assert not any('SRC-' in rule.upper() or ',src' in rule.lower() for rule in cfg['rules'])
+            assert [r for r in cfg['rules'] if 'Gemini-Session' in r] == [
+                'DOMAIN-SUFFIX,gemini.google.com,Gemini-Session',
+                'DOMAIN,robinfrontend-pa.googleapis.com,Gemini-Session',
+                'DOMAIN,signaler-pa.clients6.google.com,Gemini-Session',
+            ]
             for g in cfg['proxy-groups']:
                 assert set(g.get('use', [])) <= cfg['proxy-providers'].keys()
                 assert set(g.get('proxies', [])) <= groups
+            assert 'PROCESS-NAME,easytier-core,DIRECT' in cfg['rules']
+            assert '10.100.0.0/24' in cfg['tun']['route-exclude-address']
+            rtc = [r for r in cfg['rules'] if r.startswith('AND,')]
+            assert len(rtc) == 2 and rtc[0].endswith(',WebRTC')
+            assert rtc[1] == rtc[0].rsplit(',', 1)[0] + ',REJECT'
+            assert cfg['rules'][11:13] == rtc and rtc[0].startswith('AND,((NETWORK,UDP),')
+            assert '(NOT,((GEOIP,CN)))' in rtc[0] and '(NOT,((GEOIP,CN)))' in rtc[1]
+            assert '(DST-PORT,3478)' in rtc[0] and '(DST-PORT,19302)' in rtc[0]
+            assert '(DST-PORT,443)' not in rtc[0] and '(DOMAIN-REGEX,' in rtc[0]
+            assert by_name['WebRTC']['use'] == (['regional', 'priority'] if extra else ['primary'])
             for r in cfg['rules']:
+                if r in rtc:
+                    continue
                 assert r.split(',')[1 if r.startswith('MATCH,') else 2] in groups | {'DIRECT', 'REJECT'}
             dns = cfg['dns']['nameserver-policy']
+            for host in ('+.gemini.google.com', 'robinfrontend-pa.googleapis.com',
+                         'signaler-pa.clients6.google.com'):
+                assert dns[host] == gateway.doh('Gemini-Session')
+            assert dns['+.generativelanguage.googleapis.com'] == gateway.doh('AI-Gemini')
+            assert dns['+.daily-cloudcode-pa.googleapis.com'] == gateway.doh('Antigravity')
+            for h in ('stun.qq.com', 'stun.l.google.com', 'stun.nextcloud.com', '+.stun.twilio.com'):
+                assert dns[h] == gateway.doh('WebRTC')
             assert dns['+.chatgpt.com'] == gateway.doh('AI-GPT')
             assert dns['+.lan'] == ['192.168.31.1']
             assert dns['geosite:cn'] == gateway.DOMESTIC
@@ -78,4 +114,13 @@ with tempfile.TemporaryDirectory(dir=ROOT) as directory:
         except ValueError:
             continue
         raise AssertionError('accepted invalid provider')
+# Verify EasyTier home-gateway assets exist and mint-gateway compiles cleanly
+gw_script = ROOT / 'gateway/mint-gateway'
+gw_src = gw_script.read_text(encoding='utf-8')
+assert 'ET_DEV' in gw_src and '10.100.0.0/24' in gw_src and 'o Meta -s {ET_CIDR}' in gw_src
+compile(gw_src, str(gw_script), 'exec')
+for rel in ('easytier/default.conf.example', 'easytier/easytier-nat.nft',
+            'easytier/easytier-nat.service-dropin.conf', 'docs/easytier-home-gateway.md'):
+    assert (ROOT / rel).is_file(), f'missing {rel}'
+print('EasyTier home gateway assets OK')
 print('PASS', 'including core syntax' if core else 'without optional mihomo binary')

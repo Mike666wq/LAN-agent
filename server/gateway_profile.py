@@ -23,6 +23,12 @@ def dns_policy(rules):
             continue
         key = ('+.' if kind == 'DOMAIN-SUFFIX' else '') + domain.lower()
         result.setdefault(key, DOMESTIC.copy() if target == 'DIRECT' else doh(target))
+    stun_hosts = ['stun.miwifi.com', 'stun.qq.com', 'stun.douyucdn.cn', 'stun1.douyucdn.cn',
+                  'stun.hitv.com', 'ipv4.am.i.mullvad.net', 'stun.nextcloud.com', 'stun.cloudflare.com',
+                  'stunserver.stunprotocol.org', '+.stun.twilio.com']
+    stun_hosts += ['stun' + n + '.l.google.com' for n in ('', '1', '2', '3', '4')]
+    for host in stun_hosts:
+        result[host] = doh('WebRTC')
     result['geosite:cn'] = DOMESTIC.copy()
     for key in ('mint', 'localhost', '+.lan', '+.local', '+.home.arpa', '+.31.168.192.in-addr.arpa'):
         result[key] = ['192.168.31.1']
@@ -54,6 +60,9 @@ def configure(cfg):
             entry['tolerance'] = 50
         groups.append(entry)
 
+    group('WebRTC', 'regional', ordered=True)
+    groups[-1]['use'] = list(dict.fromkeys([groups[-1]['use'][0]] + (['priority'] if 'priority' in sources else [])))
+    groups[-1]['lazy'] = False
     group('自动选择')
     group('日常上网', 'regional')
     group('媒体流', 'regional')
@@ -66,6 +75,9 @@ def configure(cfg):
     pools = ['AI-Google-Seoul', 'AI-Gemini-JP', 'AI-Gemini-AWS']
     group('Antigravity', children=pools)
     group('AI-Gemini', children=pools[1:] + pools[:1])
+    group('Gemini-Session', children=['AI-Gemini-AWS', 'AI-Google-Seoul', 'AI-Gemini-JP'])
+    groups[-1].update({'url': 'https://robinfrontend-pa.googleapis.com/',
+                       'expected-status': '404/200', 'timeout': 8000, 'lazy': False})
     for product in ('GPT', 'Claude', 'Global', 'Coding', 'Media', 'Research'):
         group('AI-' + product)
     cfg['proxy-groups'] = groups

@@ -22,6 +22,16 @@ def chain(test):return ('MGW_TEST','mint_gateway_test','mgwlab0') if test else (
 PORTAL='172.19.0.1'
 PORTS='80,801'
 ROUTE=f'{PORTAL}/32 via 192.168.31.1 dev wlo1 proto static metric 31901'
+ET_DEV='et0'
+ET_CIDR='10.100.0.0/24'
+def et_server_ips():
+    ips=[]
+    for line in run('ip -4 rule show',check=False).splitlines():
+        if line.startswith('8001:') and ' to ' in line:
+            tok=line.split(' to ',1)[1].split()[0].split('/')[0]
+            try: ips.append(str(ipaddress.IPv4Address(tok)))
+            except ValueError: pass
+    return sorted(set(ips))
 def portal_route(enabled):
     owned=run(f'ip -4 route show exact {PORTAL}/32 via 192.168.31.1 dev wlo1 proto static metric 31901')
     if not enabled:
@@ -35,14 +45,21 @@ def guard(ip,test=False,portal=False):
     ch,tab,dev=chain(test);exists='table ip '+tab in run('nft list tables').splitlines()
     code=('delete table ip '+tab+'\n') if exists else ''
     if ip:
-        bypass=nat=''
+        bypasses=[]; nats=[]
         if portal and not test:
             web=f'iifname "{dev}" oifname "{dev}" ip saddr {ip} ip daddr {PORTAL} tcp dport {{ {PORTS} }}'
-            bypass=web+' ct direction original ct state { new, established } counter return'
-            nat=f'''chain portal_snat {{
-  type nat hook postrouting priority srcnat - 1; policy accept;
-  {web} ct direction original ct status != dnat counter masquerade
- }}'''
+            bypasses.append(web+' ct direction original ct state { new, established } counter return')
+            nats.append(f'  {web} ct direction original ct status != dnat counter masquerade')
+        if not test:
+            bypasses.append(f'iifname "{dev}" oifname "{ET_DEV}" ip saddr {ip} ip daddr {ET_CIDR} ct state {{ new, established, related }} counter return')
+            et_ips=et_server_ips()
+            if et_ips:
+                et_set=', '.join(et_ips)
+                et_match=f'iifname "{dev}" oifname "{dev}" ip saddr {ip} ip daddr {{ {et_set} }}'
+                bypasses.append(et_match+' ct direction original ct state { new, established } counter return')
+                nats.append(f'  {et_match} ct direction original ct status != dnat counter masquerade')
+        bypass='\n  '.join(bypasses)
+        nat=('chain portal_snat {\n  type nat hook postrouting priority srcnat - 1; policy accept;\n'+'\n'.join(nats)+'\n }') if nats else ''
         code+=f'''table ip {tab} {{
  chain guard {{
   type filter hook forward priority -12; policy accept;
@@ -67,6 +84,19 @@ def allow(ip,test=False,portal=False):
                 f'{head} --dports {PORTS} -s {ip} -d {PORTAL}/32 -m conntrack --ctdir ORIGINAL --ctstate NEW,ESTABLISHED --ctorigdst {PORTAL} --ctorigsrc {ip} -j ACCEPT',
                 f'{head} --sports {PORTS} -s {PORTAL}/32 -d {ip} -m conntrack --ctdir REPLY --ctstate ESTABLISHED --ctorigdst {PORTAL} --ctorigsrc {ip} --ctrepldst 192.168.31.60 -j ACCEPT',
             ])
+        if not test:
+            lines.extend([
+                f'-A {ch} -i {dev} -o {ET_DEV} -s {ip} -d {ET_CIDR} -m conntrack --ctstate NEW,ESTABLISHED,RELATED -j ACCEPT',
+                f'-A {ch} -i {ET_DEV} -o {dev} -s {ET_CIDR} -d {ip} -m conntrack --ctstate NEW,ESTABLISHED,RELATED -j ACCEPT',
+                f'-A {ch} -i {ET_DEV} -o Meta -s {ET_CIDR} -p tcp -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT',
+                f'-A {ch} -i {ET_DEV} -o Meta -s {ET_CIDR} -p udp -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT',
+                f'-A {ch} -i Meta -o {ET_DEV} -d {ET_CIDR} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT',
+            ])
+            for srv in et_server_ips():
+                lines.extend([
+                    f'-A {ch} -i {dev} -o {dev} -s {ip} -d {srv}/32 -m conntrack --ctdir ORIGINAL --ctstate NEW,ESTABLISHED -j ACCEPT',
+                    f'-A {ch} -i {dev} -o {dev} -s {srv}/32 -d {ip} -m conntrack --ctdir REPLY --ctstate ESTABLISHED,RELATED -j ACCEPT',
+                ])
         if f'-A DOCKER-USER {jump}' not in rules:lines.append(f'-I DOCKER-USER 1 {jump}')
     elif exists:
         if f'-A DOCKER-USER {jump}' in rules:lines.append(f'-D DOCKER-USER {jump}')

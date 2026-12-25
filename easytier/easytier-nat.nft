@@ -1,0 +1,8 @@
+# Persistent LAN-only SNAT for EasyTier peers accessing home LAN through mint.
+# Install to /opt/easytier/easytier-nat.nft and load via systemd ExecStartPost.
+table ip mint_easytier_nat {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        iifname "et0" oifname "wlo1" ip saddr 10.100.0.0/24 masquerade
+    }
+}
