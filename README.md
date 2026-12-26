@@ -1,71 +1,158 @@
 # LAN-agent
 
-**一台 Linux Mint 主机，为局域网提供可按设备选用的 IPv4 透明网关、DNS 分流和显式代理。**
+**一台 Linux Mint 主机，同时提供家庭局域网 IPv4 透明旁路由、按域名分流 DNS、Mac / PC 显式代理（PAC / UU 远程）以及基于 EasyTier 的跨网零 DNS 污染回家透明网关。**
 
-主路由继续发放 DHCP 地址。手机或电视可单独改网关与 DNS，Mac 也能使用 PAC 或轻量 TUN。Linux 上的 mihomo 统一处理规则和节点选择。
+主路由继续负责 DHCP、宽带拨号与默认 NAT。局域网设备可按需把网关和 DNS 指向 mint，Mac/PC 可走 PAC 或轻量 TUN，**在外出的 4G/5G 或外部 Wi-Fi 环境下，手机和平板还可通过 EasyTier + `home-agent` 加密回到家中 mint，直接复用全部规则、无污染远程 DoH 与家庭内网服务。**
+
+---
+
+## 全局架构总览
 
 ```mermaid
 flowchart LR
-    Phone[局域网手机 · 电视] -->|网关| Meta[Linux Meta TUN]
-    Away[在外手机 · 平板<br/>home-agent] -->|EasyTier P2P / 中转| ET[et0 10.100.0.2]
-    ET -->|":7897 / Meta"| Meta
-    Mac[Mac] -->|PAC 或 SOCKS5| Port[7897]
-    Phone -->|DNS| Local[53 → 1053]
-    Meta --> Rules[mihomo]
+    subgraph LAN["家庭局域网（192.168.31.0/24）"]
+        PhoneLAN["手机 · 电视<br/>（静态网关 .60）"]
+        Mac["Mac · PC<br/>（PAC / 轻量 TUN）"]
+    end
+
+    subgraph Remote["外出网络（4G / 5G / 外部 Wi-Fi）"]
+        AwayApp["Android 手机 · 平板<br/>home-agent（mapdns + --no-tun）"]
+        AwayPC["外出笔记本 / 官方 App<br/>（EasyTier et0）"]
+    end
+
+    Relay["公网中转 VPS<br/>10.100.0.1/24<br/>TCP/UDP 11010"]
+
+    PhoneLAN -->|"wlo1 → 表 2022 → 守卫"| Meta["Linux Meta TUN"]
+    PhoneLAN -->|"DNS :53"| Local["dnsmasq :53 → :1053"]
+    Mac -->|"PAC :8080 / SOCKS5 :7897"| Port["混合端口 :7897"]
+
+    AwayApp -->|"P2P 优先 / 中转"| ET["EasyTier et0<br/>10.100.0.2/24"]
+    AwayPC -->|"P2P 优先 / 中转"| ET
+    AwayApp -. "信令 / 兜底" .-> Relay
+    Relay -.-> ET
+    ET -->|"port-forward :7897"| Port
+    ET -->|"et0 ↔ Meta"| Meta
+    ET -->|"mint_easytier_nat SNAT"| PhoneLAN
+
+    Meta --> Rules["mihomo 规则引擎<br/>529 条规则 · 20 策略组"]
     Port --> Rules
-    Local --> DNS[按域名选上游]
-    Rules --> Direct[直连]
-    Rules --> Pools[媒体 · AI · 镜像 · 日常]
+    Local --> DNS["535 条 DNS 策略<br/>按域名分组 DoH"]
+    Rules -->|"nat/OUTPUT cgroup 绕过"| Docker["宿主机 Docker 端口"]
+    Rules --> Direct["国内 / 内网 DIRECT"]
+    Rules --> Pools["媒体 · AI · 镜像 · 日常"]
     DNS --> Pools
-    DNS --> LocalDNS[国内或内网 DNS]
+    DNS --> LocalDNS["国内或内网 DNS"]
 ```
 
-## 从这里开始
+| 接入场景 | 客户端入口 | 核心机制 | 文档 |
+|---|---|---|---|
+| **家庭透明旁路由** | 网关与 DNS 设为 `192.168.31.60` | 策略路由表 `2022` → `mint_gateway` 守卫 → `MGW_LAN` → `Meta` TUN | [架构](docs/architecture.md) · [运维](docs/operations.md) |
+| **Mac / PC 显式代理** | PAC `http://192.168.31.60:8080/proxy.pac` 或 `7897` | `pac-proxy` 分发规则，可选 `pac-guard` 每 60s 守护 | [运维](docs/operations.md) |
+| **Mac 外出 UU 远程** | `macos/mint-UU-mac.yaml` | 经家中 Mac mini 将 `:7897` 与 DNS 映射回本机回环 | [UU 远程](docs/uu-remote.md) |
+| **外出手机 / 平板 / PC 回家** | `home-agent`（APK 见 Releases）或 EasyTier 客户端 | `VpnService + mapdns`（零 DNS 污染）→ EasyTier P2P/中转 → Mint `:7897` / `et0` | [EasyTier 手册](docs/easytier-home-gateway.md) |
+
+---
+
+## 核心工作原理解析
+
+1. **局域网透明接管与故障阻断（Fail-Closed）**  
+   内核 `ip_forward=1` 且关闭 `send_redirects`，利用 `ip rule`（表 `2022`）把外部流量送入 `Meta` TUN。`mint_gateway` nftables forward 链在进入 `DOCKER-USER → MGW_LAN` 前先校验：来源为 `192.168.31.0/24` 且出口不是 `Meta` 的普通转发包直接丢弃，确保 TUN 异常时不会静默裸连泄漏。详见 [架构分析与真实验收](docs/architecture.md)。
+2. **规则与 DNS 严格同组对齐**  
+   公开版基于 `server/policy.json` 生成 **529 条流量规则**与 **535 条 DNS 策略**：海外 AI / 媒体 / 镜像域名强制绑定各自策略组的远程 DoH，国内与内网域名走国内/主路由解析，避免 DNS 出口与流量出口错位。详见 [策略设计与现网对照](docs/policy.md)。
+3. **EasyTier 跨网回家（防回环、SNAT 与 Docker 绕过）**  
+   - **防回环**：`PROCESS-NAME,easytier-core,DIRECT` 与 `route-exclude-address: 10.100.0.0/24` 确保 EasyTier 的 STUN 打洞与虚拟网段不被 `Meta` 劫持；
+   - **局域网互通**：`[[proxy_network]] 192.168.31.0/24` + `proxy_forward_by_system = true` + `mint_easytier_nat`（`et0 → wlo1 masquerade`），免改主路由静态路由；
+   - **宿主机 Docker 端口修复**：因 Mihomo 绑定 `interface-name: wlo1`，直接访问宿主机 Docker 映射端口会被 Docker `nat/OUTPUT` DNAT 后错发 `wlo1` 导致 `502` / 超时；`mint-gateway` 在 `nat/OUTPUT` 顶部插入 `system.slice/mihomo.service` + `LOCAL RETURN` 绕过规则，直走 `docker-proxy` 彻底修复。
+4. **Android 端零 DNS 污染（`home-agent`）**  
+   Android 系统「私人 DNS（DoT `:853`）」在 5G 下经常绕过 VPN 探测失败。`home-agent` 采用 **Android `VpnService` + `hev-socks5-tunnel`（内置 `mapdns`）+ EasyTier 2.6.4 `--no-tun`**：域名查询在手机本地映射为 `198.19.64.0/18` 假 IP，连结时还原为真实域名通过 SOCKS5 原样交给家中 Mint Mihomo 远程解析；同时自动用 Java `InetAddress` 预解析中转与 STUN（避开 Android 无 `/etc/resolv.conf`）、关闭 `SO_BINDTODEVICE` 兼容 Linux 4.4、持久化每设备唯一 `--machine-id` 防多设备互踢，并在保存配置时校验 `/24` 网段与自动重启。完整逐跳追踪见 [EasyTier 回家透明网关](docs/easytier-home-gateway.md)。
+
+---
+
+## 文档导航（从这里开始）
 
 | 你要做的事 | 先读 |
 |---|---|
-| 跟踪一个 TCP、UDP 或 DNS 请求，理解 TUN、Docker 和故障阻断 | [架构分析与真实验收](docs/architecture.md) |
-| 看懂 18 个组、Google 例外、节点回退和 DNS 出口 | [策略设计与现网对照](docs/policy.md) |
+| 跟踪 TCP、UDP、DNS 穿过 mint（含 TUN、Docker、守卫与 EasyTier 交汇点） | [架构分析与真实验收](docs/architecture.md) |
+| 彻底搞懂 EasyTier 回家原理、全网 5 类机器参数表、Mint 配置与手机/平板配置 | [EasyTier 回家透明网关](docs/easytier-home-gateway.md) · [`easytier/` 模板](easytier/) · [`home-agent` 源码](android/home-agent/README.md) |
+| 看懂策略组、Google 例外、节点回退与 DNS 出口 | [策略设计与现网对照](docs/policy.md) |
 | 在全新 Linux 主机安装、升级、管理面板或恢复备份 | [服务端部署](docs/deployment.md) |
-| 启用网关、接入终端、管理 Mac PAC 守护或排查断网 | [运行维护](docs/operations.md) |
+| 启用透明网关、接入局域网终端、管理 Mac PAC 守护或排查断网 | [运行维护](docs/operations.md) |
 | 在外用 Mac 经 UU 远程接入家里的 mint | [两条 TCP 映射与验收](docs/uu-remote.md) · [Clash Verge 配置](macos/mint-UU-mac.yaml) |
-| 校园网登录页被拒绝、Docker 网桥与认证地址冲突 | [按需启用认证通道](docs/campus-portal.md) |
-| 在外用手机/平板经 EasyTier 复用家中 Mihomo（含零 DNS 污染方案与全机参数表） | [EasyTier 回家透明网关](docs/easytier-home-gateway.md) · [`easytier/` 多机配置模板](easytier/) · [`home-agent` Android 源码](android/home-agent/README.md)（APK 见 Releases） |
-| 检查信任边界和提交隐私 | [安全说明](SECURITY.md) |
+| 校园网认证页被拒绝或与 Docker 网桥冲突 | [按需启用认证通道](docs/campus-portal.md) |
+| 检查信任边界与提交隐私 | [安全说明](SECURITY.md) |
 
-## 选择部署方式
+---
 
-**默认精简模式**适合先跑通可信 HTTPS 订阅、显式代理和配置分发。默认不启用服务端 TUN。
+## 仓库目录结构
 
-**旁路由模式**需要按部署文档配置 `LAN_PROFILE=gateway`，准备地理数据库并确认 Meta 路由，再按运行维护文档安装 `gateway/`。示例依赖 systemd、iptables-nft、现有 Docker `DOCKER-USER` 挂接和 IPv4 转发。先试一台设备，验证后再授权整个可信网段。
+```text
+.
+├── server/                     # Mihomo 服务端生成、策略、DNS、PAC 与 systemd 单元
+│   ├── gen-config.py           # 读取本地 provider 生成服务端/客户端配置并校验
+│   ├── gateway_profile.py      # 旁路由模式规则组、DNS 策略与 TUN（含 10.100.0.0/24 排除）
+│   ├── policy.json             # 529 条公开分流规则（含 easytier-core DIRECT）
+│   ├── client-dns.conf / .nft  # dnsmasq（wlo1 + et0）与入站限制
+│   ├── pac-server.py / templates/
+│   ├── test-rules.py / rule-tests.json / gateway-tests.json
+│   └── systemd/                # mihomo / mihomo-update / mint-client-dns / pac-proxy
+├── gateway/                    # mint 旁路由防火墙与故障阻断脚本
+│   ├── mint-gateway            # 维护 MGW_LAN、mint_gateway、et0 ↔ Meta、Docker cgroup 绕过
+│   └── mint-gateway.service
+├── easytier/                   # 多机 EasyTier 脱敏配置模板与持久化 SNAT
+│   ├── relay.docker-compose.yml.example
+│   ├── easytier@.service.example
+│   ├── default.conf.example    # Linux Mint 网关配置
+│   ├── desktop.conf.example    # Windows / macOS / Linux PC 配置
+│   ├── easytier-nat.nft
+│   └── easytier-nat.service-dropin.conf
+├── android/home-agent/         # 独立免 Root Android ARM64 客户端（APK 见 Releases）
+├── macos/                      # Mac PAC 守护脚本、LaunchAgent 与 UU 远程配置
+├── docs/                       # 7 篇架构、策略、部署、运维与排障手册
+├── tests/check.py              # 端到端静态回归校验（规则、DNS、UU 配置、EasyTier 资产）
+├── SECURITY.md                 # 安全与隐私发布规范
+└── LICENSE                     # MIT License
+```
 
-| 示例参数 | 用途 |
-|---|---|
-| `192.168.31.1` | 主路由和内网解析 |
-| `192.168.31.60` | mint 的固定地址，接入设备的 IPv4 网关与 DNS |
-| `wlo1` / `Meta` | 物理网卡与 TUN |
-| `7897` / `8080` | HTTP、SOCKS5 混合端口与客户端文件服务 |
-| `127.0.0.1:9090` | 公开配置的控制器，建议经 SSH 隧道管理 |
-| `10.100.0.0/24` / `10.100.0.2` / `11010` | EasyTier 回家组网示例网段、mint 虚拟 IP 与监听端口 |
+---
 
-公开版提供 [529 条规则](server/policy.json)，生成 535 条 DNS 策略。生产统计还包含私有例外与订阅规则，不能把公开版直接覆盖到生产机。规则组名称不承诺出口国家。IPv6、其他 VPN 及蜂窝网络不在本项目的 IPv4 转发保护范围内。
+## 部署模式与示例参数全景表
+
+- **默认精简模式**：先跑通可信 HTTPS 订阅、显式代理（`:7897`）与配置分发，默认不开启服务端 TUN。
+- **旁路由 + EasyTier 完整模式**：配置 `LAN_PROFILE=gateway`、地理数据库与 `gateway/mint-gateway` 后启用局域网透明转发；再按 [EasyTier 回家透明网关](docs/easytier-home-gateway.md) 部署 `easytier/` 与 `home-agent` 获得跨网零 DNS 污染体验。
+
+| 示例参数 | 所属网络 | 用途 |
+|---|---|---|
+| `192.168.31.1` | 家庭 LAN | 主路由、DHCP 与内网解析 |
+| `192.168.31.60` | 家庭 LAN | Linux Mint 固定地址（局域网网关、DNS 与代理） |
+| `wlo1` / `Meta` / `et0` | Mint 接口 | 物理网卡 / Mihomo TUN / EasyTier 虚拟网卡 |
+| `7897` / `8080` / `53` | Mint 端口 | 混合代理 / PAC 与 YAML 分发 / 分流 DNS |
+| `127.0.0.1:9090` | Mint 回环 | Mihomo 控制面板 API（建议经 SSH 隧道访问） |
+| `10.100.0.0/24` | EasyTier 虚拟网 | 示例组网段（中转 `.1` / Mint `.2` / PC `.11` / 平板 `.14` / 手机 `.20`） |
+| `11010` / `127.0.0.1:15888` | EasyTier 端口 | 节点信令与中转（TCP/UDP）/ 本机 `easytier-cli` RPC |
+| `198.19.0.2/30` / `198.19.64.0/18` | `home-agent` 本地 | Android `tun0` 地址与 `mapdns` 假 IP 池（`MTU 1360`） |
+
+公开版生成 [529 条规则](server/policy.json)与 535 条 DNS 策略。生产统计还包含私有例外与订阅规则，切勿把公开版直接覆盖生产机。IPv6、其他 VPN 与蜂窝网络不在 IPv4 转发守卫保护范围内。
+
+---
 
 ## 本地验证
 
-需要 Python 3.10+ 和 PyYAML。以下命令使用合成节点，不访问实际订阅，不修改网络服务。可选的内核校验需要自行提供本地数据文件。
+需要 Python 3.10+ 和 PyYAML（Android 单元测试另需 JDK 17 与 Android SDK API 34）。以下命令使用合成节点，不访问真实订阅，不修改网络服务：
 
 ```bash
 python3 -B tests/check.py
 bash -n server/update.sh
 bash -n macos/pac-guard.sh
-# 运行 Android home-agent 纯 Java 单元测试（需 JDK 17 与 Android SDK API 34）
+# 运行 Android home-agent 纯 Java 单元测试
 (cd android/home-agent && ./build.sh --test)
-# 使用本机核心及只读数据目录，包含 Country.mmdb、geoip.dat、geosite.dat
+# 可选：使用本机核心及只读数据目录校验真实语法（Country.mmdb / geoip.dat / geosite.dat）
 MIHOMO_BIN=/usr/local/bin/mihomo MIHOMO_DATA=/etc/mihomo python3 -B tests/check.py
 ```
 
-修改策略请同时更新 `server/gateway-tests.json`，说明域名例外及回退结果。检查 staged diff，避免提交运行时配置和订阅数据。静态验证通过后仍需在目标主机测试 DNS、双向流量、节点可用性与重启行为。
+---
 
-## 许可与上游
+## 安全与许可
 
-本仓库原创代码及文档采用 [MIT License](LICENSE)。[mihomo](https://github.com/MetaCubeX/mihomo)、[metacubexd](https://github.com/MetaCubeX/metacubexd)、[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)、[dnsmasq](https://thekelleys.org.uk/dnsmasq/doc.html)、[EasyTier](https://github.com/EasyTier/EasyTier)、[hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel)、地理数据库和订阅数据按各自许可使用。Git 仓库不提交这些软件的二进制、私人节点或订阅授权；Release 中的 `home-agent` APK 内置未修改的官方 EasyTier 与 `hev-socks5-tunnel` ARM64 组件。
+发布前请务必阅读 [SECURITY.md](SECURITY.md)（不要提交订阅、真实公网 IP、个人域名、密钥、运行时配置或 `.so`/`.apk` 二进制）。
+
+本仓库原创代码及文档采用 [MIT License](LICENSE)。[mihomo](https://github.com/MetaCubeX/mihomo)、[metacubexd](https://github.com/MetaCubeX/metacubexd)、[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)、[dnsmasq](https://thekelleys.org.uk/dnsmasq/doc.html)、[EasyTier](https://github.com/EasyTier/EasyTier)、[hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel)、地理数据库和订阅数据按各自许可使用。Release 中的 `home-agent` APK 内置未修改的官方 EasyTier 与 `hev-socks5-tunnel` ARM64 组件。
