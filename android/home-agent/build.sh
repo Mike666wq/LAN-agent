@@ -45,8 +45,8 @@ if [[ "${1:-}" == "--test" ]]; then
   exit 0
 fi
 
-VERSION_CODE="${VERSION_CODE:-2}"
-VERSION_NAME="${VERSION_NAME:-1.0.1}"
+VERSION_CODE="${VERSION_CODE:-3}"
+VERSION_NAME="${VERSION_NAME:-1.0.2}"
 OUT_DIR="build"
 OUT_APK="$OUT_DIR/home-agent-v${VERSION_NAME}-arm64.apk"
 LIB_CACHE="libs-arm64"
@@ -92,9 +92,10 @@ for f in libeasytier.so libeasytiercli.so libhev-socks5-tunnel.so; do
   cp "$LIB_CACHE/$f" "$T/lib/arm64-v8a/$f"
 done
 
+"$BUILD_TOOLS/aapt2" compile --dir res -o "$T/res.zip"
 "$BUILD_TOOLS/aapt2" link --min-sdk-version 26 --target-sdk-version 30 \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
-  -I "$ANDROID_JAR" --manifest AndroidManifest.xml -o "$T/base.apk"
+  -I "$ANDROID_JAR" --manifest AndroidManifest.xml -o "$T/base.apk" "$T/res.zip"
 
 javac -encoding UTF-8 --release 8 -classpath "$ANDROID_JAR" -d "$T/classes" \
   src/top/lanagent/homeagent/*.java src/hev/sockstun/*.java

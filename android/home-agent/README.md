@@ -56,19 +56,20 @@ chmod +x build.sh
 
 常用环境变量：
 - `BUNDLE_LIB_DIR=/path/to/libs`：复用本地已缓存的 `libeasytier.so`、`libeasytiercli.so`、`libhev-socks5-tunnel.so`。
-- `VERSION_CODE=2 VERSION_NAME=1.0.1`：覆盖构建版本号。
+- `VERSION_CODE=3 VERSION_NAME=1.0.2`：覆盖构建版本号。
 - `HOME_AGENT_KEYSTORE` / `HOME_AGENT_KEYSTORE_PASS` / `HOME_AGENT_KEY_ALIAS` / `HOME_AGENT_KEY_PASS`：使用自定义签名证书（未设置时默认使用 `~/.android/debug.keystore`）。
 
 通过 ADB 安装或无损覆盖升级（保留 KeyStore 密钥与配置）：
 
 ```bash
-adb install -r build/home-agent-v1.0.1-arm64.apk
+adb install -r build/home-agent-v1.0.2-arm64.apk
 # 如需排查启动或 VPN 异常，查看 App 内「日志」或运行：
 adb logcat -d | grep -iE "homeagent|easytier|TProxy|VpnService" | tail -n 40
 ```
 
 ## 更新记录
 
+- **`v1.0.2`（`versionCode 3`）**：启用定制 **归家光环隧道** 自适应应用图标（`mipmap-anydpi-v26` + `mdpi..xxxhdpi` 全密度 `ic_launcher` / `ic_launcher_round` / `ic_launcher_foreground`，底色 `#0B182A`），`build.sh` 接入 `aapt2 compile` 资源编译链路。
 - **`v1.0.1`（`versionCode 2`）**：持久化每设备 `--machine-id <UUID>`；增加 `/24` 网段一致性警告；运行中保存配置自动重启；在家探测端口改为 Mihomo `:7897`；动态读取 `versionName`。
 - **`v1.0.0`（`versionCode 1`）**：首个独立发布版，实现免 Root `VpnService` + `mapdns` + EasyTier 2.6.4 整机透明回家网关与 `AndroidKeyStore` 密钥加密。
 

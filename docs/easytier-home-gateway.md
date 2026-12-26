@@ -279,13 +279,13 @@ curl -sS -m 5 -x http://10.100.0.2:7897 -o /dev/null -w "docker=%{http_code}\n" 
 
 ## 6. 外出 Android 手机配置详解
 
-### 6.1 方案 A（推荐）：独立客户端 `home-agent v1.0.1`
+### 6.1 方案 A（推荐）：独立客户端 `home-agent v1.0.2`
 
-从 [GitHub Releases](https://github.com/Mike666wq/LAN-agent/releases) 下载 `home-agent-v1.0.1-arm64.apk` 及 `SHA256SUMS.txt` 并校验安装：
+从 [GitHub Releases](https://github.com/Mike666wq/LAN-agent/releases) 下载 `home-agent-v1.0.2-arm64.apk` 及 `SHA256SUMS.txt` 并校验安装：
 
 ```bash
 sha256sum -c SHA256SUMS.txt
-adb install -r home-agent-v1.0.1-arm64.apk
+adb install -r home-agent-v1.0.2-arm64.apk
 ```
 
 打开 App → 点击 **配置** → 展开 **高级网络参数 ▸**，对照 Mint `/opt/easytier/config/default.conf` 逐项填写：
