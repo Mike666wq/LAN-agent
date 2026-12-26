@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly Gemini session recovery observation
+
+[Timer]
+OnActiveSec=1h
+OnUnitActiveSec=1h
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

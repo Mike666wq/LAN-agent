@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# ============================================================
+# Install to /opt/easytier/scripts/bypass-proxy.sh (chmod +x)
+# 让 EasyTier 流量绕过 mihomo / clash 的 TUN 全局代理（table 2022）
+#
+# 用两条更高优先级的 lookup main 规则把 EasyTier 相关流量拉回物理网卡：
+#   8000: 目的 10.100.0.0/24      → main（虚拟网段，main 中指向 et0）
+#   8001: 目的 中继服务端真实 IP  → main（走物理默认网关直连；mint-gateway 也会读取 8001）
+#
+# 服务端域名每次启动重新解析，IP 变化时规则自动同步。
+# 幂等、尽力而为：任何一步失败都不阻塞 EasyTier 启动。
+# ============================================================
+set -u
+
+PRIO_VPN=8000
+PRIO_SRV=8001
+VPN_CIDR="${ET_VPN_CIDR:-10.100.0.0/24}"
+SERVER_HOST="${ET_SERVER_HOST:-relay.example.com}"
+TAG="easytier-bypass"
+
+log() {
+    echo "[bypass] $*"
+    logger -t "$TAG" -- "$*" 2>/dev/null || true
+}
+
+# 没装代理 / 没启用 TUN 全局模式，无需处理
+if ! ip rule show 2>/dev/null | grep -q "lookup 2022"; then
+    log "未检测到 mihomo/clash 策略路由 (table 2022)，跳过"
+    exit 0
+fi
+
+# ---- 清理旧规则（按优先级整批删除，保证幂等）----
+while ip rule del pref "$PRIO_VPN" 2>/dev/null; do :; done
+while ip rule del pref "$PRIO_SRV" 2>/dev/null; do :; done
+
+# ---- 1) 虚拟网段直连 ----
+if ip rule add to "$VPN_CIDR" lookup main priority "$PRIO_VPN" 2>/dev/null; then
+    log "已放行虚拟网段 $VPN_CIDR → main"
+else
+    log "警告：$VPN_CIDR 规则添加失败"
+fi
+
+# ---- 2) 服务端真实 IP 直连 ----
+IPS=$(getent ahostsv4 "$SERVER_HOST" 2>/dev/null | awk '{print $1}' | sort -u)
+if [ -z "$IPS" ]; then
+    log "警告：无法解析 $SERVER_HOST，跳过服务端直连规则"
+    exit 0
+fi
+
+for ip in $IPS; do
+    if ip rule add to "$ip/32" lookup main priority "$PRIO_SRV" 2>/dev/null; then
+        log "已放行服务端 $SERVER_HOST ($ip) → main"
+    else
+        log "警告：$ip 规则添加失败"
+    fi
+done
+
+exit 0

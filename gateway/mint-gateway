@@ -126,8 +126,8 @@ def apply(ip):
             for k,v in json.loads((base/'redirects').read_text()).items():sysctl(k,v)
             (base/'redirects').unlink()
 def test():
-    ns='mgw-lab';dev='mgwlab0';ip='192.0.2.2';prefix='ip netns exec '+ns+' '; policy='pref 8001 iif mgwlab0 to 1.1.1.1/32 lookup main'; added=False;link=False
-    if any(x in run('iptables -S') for x in ['MGW_TEST']) or 'mint_gateway_test' in run('nft list tables') or '8001:' in run('ip rule') or '192.0.2.' in run('ip route show table main'):raise RuntimeError('lab conflict')
+    ns='mgw-lab';dev='mgwlab0';ip='192.0.2.2';prefix='ip netns exec '+ns+' '; policy='pref 8009 iif mgwlab0 to 1.1.1.1/32 lookup main'; added=False;link=False
+    if any(x in run('iptables -S') for x in ['MGW_TEST']) or 'mint_gateway_test' in run('nft list tables') or '8009:' in run('ip rule') or '192.0.2.' in run('ip route show table main'):raise RuntimeError('lab conflict')
     run('ip netns add '+ns)
     try:
         run('ip link add mgwlab0 type veth peer name mgwlab1 netns '+ns);link=True

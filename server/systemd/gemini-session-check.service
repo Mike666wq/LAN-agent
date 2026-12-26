@@ -1,0 +1,16 @@
+[Unit]
+Description=Gemini HTTP/2 idle recovery observation
+After=mihomo.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /usr/local/libexec/gemini-session-check.py
+TimeoutStartSec=360
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
