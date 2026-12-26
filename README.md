@@ -30,7 +30,7 @@ flowchart LR
 | 启用网关、接入终端、管理 Mac PAC 守护或排查断网 | [运行维护](docs/operations.md) |
 | 在外用 Mac 经 UU 远程接入家里的 mint | [两条 TCP 映射与验收](docs/uu-remote.md) · [Clash Verge 配置](macos/mint-UU-mac.yaml) |
 | 校园网登录页被拒绝、Docker 网桥与认证地址冲突 | [按需启用认证通道](docs/campus-portal.md) |
-| 在外用手机/平板经 EasyTier 复用家中 Mihomo（含零 DNS 污染方案） | [EasyTier 回家透明网关](docs/easytier-home-gateway.md) · [`home-agent` Android 源码](android/home-agent/README.md)（APK 见 Releases） |
+| 在外用手机/平板经 EasyTier 复用家中 Mihomo（含零 DNS 污染方案与全机参数表） | [EasyTier 回家透明网关](docs/easytier-home-gateway.md) · [`easytier/` 多机配置模板](easytier/) · [`home-agent` Android 源码](android/home-agent/README.md)（APK 见 Releases） |
 | 检查信任边界和提交隐私 | [安全说明](SECURITY.md) |
 
 ## 选择部署方式

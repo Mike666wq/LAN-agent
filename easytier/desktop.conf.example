@@ -1,0 +1,44 @@
+# ============================================================
+# EasyTier v2.6.4 Desktop / Laptop Config Example (Windows / macOS / Linux)
+# Assign a unique ipv4 inside the same /24 subnet as Mint (e.g. 10.100.0.11/24).
+# Copy to /opt/easytier/config/desktop.conf on Linux (or import into EasyTier GUI).
+# ============================================================
+
+instance_name = "default"
+hostname = "my-pc"
+
+dhcp = false
+ipv4 = "10.100.0.11/24"
+
+listeners = [
+    "tcp://0.0.0.0:11010",
+    "udp://0.0.0.0:11010",
+]
+
+rpc_portal = "127.0.0.1:15888"
+
+[[peer]]
+uri = "tcp://relay.example.com:11010"
+
+[[peer]]
+uri = "udp://relay.example.com:11010"
+
+[network_identity]
+network_name = "my-home-mesh"
+network_secret = "REPLACE_WITH_STRONG_SECRET"
+
+[flags]
+default_protocol = "udp"
+dev_name = "et0"
+enable_encryption = true
+enable_ipv6 = true
+latency_first = false
+# Client node: do NOT advertise exit node or home LAN subnet
+enable_exit_node = false
+proxy_forward_by_system = false
+no_tun = false
+disable_p2p = false
+p2p_only = false
+relay_all_peer_rpc = false
+disable_tcp_hole_punching = false
+disable_udp_hole_punching = false

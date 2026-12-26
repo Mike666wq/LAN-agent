@@ -113,3 +113,5 @@ launchctl bootstrap "gui/$(id -u)" "$agent"
 实验命令 `mint-gateway test` 会临时创建网络命名空间、接口、测试链和策略路由并访问外部目标。仅在确认无命名冲突的维护窗口执行，结束检查 `mgw-lab`、`mgwlab0`、`MGW_TEST`、`mint_gateway_test`、优先级 8001 无残留。查看每项 HTTP 状态、STUN OK 和丢包增量，单看退出码不足以验收。
 
 **回退先恢复客户端**。从全段退回单台用 `mint-gateway add 192.168.31.177`。完全撤销授权用 `mint-gateway rollback`，随后执行 `mint-gateway status`，确认专属链、跳转与守卫已移除，redirect 值已恢复。仅停止 systemd 单元不会移除规则。脚本不会关闭系统 IPv4 转发或停止其他代理服务。若曾手动改变系统转发值，按备份和 Docker 需求单独处理。
+
+> 远程设备（外出手机、平板、笔记本）通过 EasyTier 接入本网关时的参数规划、客户端配置与常见故障排查（如 Docker `nat/OUTPUT` 绕过、私人 DNS 报错、多设备互踢），请见 [EasyTier 回家透明网关](easytier-home-gateway.md)。

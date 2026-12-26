@@ -164,3 +164,5 @@ systemctl start mihomo mint-client-dns pac-proxy
 ~~~
 
 恢复后重复连通性检查，修正失败原因再运行 systemctl start mihomo-update.timer。排障时在本机查看 journalctl -u mihomo-update -u mihomo -n 50，避免公开原始日志、配置、缓存、备份和 releases。
+
+> 如需在局域网外（4G/5G 或外部 Wi-Fi）通过 EasyTier 复用本网关及无污染远程 DNS，请继续阅读 [EasyTier 回家透明网关（多机参数对照与完整部署指南）](easytier-home-gateway.md)。

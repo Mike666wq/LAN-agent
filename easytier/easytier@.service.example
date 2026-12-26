@@ -1,0 +1,20 @@
+# Install to /etc/systemd/system/easytier@.service
+# Enable on Mint with:
+#   systemctl daemon-reload
+#   systemctl enable --now easytier@default
+# Pair with easytier/easytier-nat.service-dropin.conf on the Mint home gateway.
+
+[Unit]
+Description=EasyTier Mesh VPN (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/easytier/easytier-core -c /opt/easytier/config/%i.conf
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

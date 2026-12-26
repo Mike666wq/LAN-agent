@@ -1,0 +1,33 @@
+# ============================================================
+# EasyTier v2.6.4 Public Relay Server (Docker Compose Example)
+# Deploy on a public VPS with TCP/UDP 11010 open in firewall / security group.
+# Replace network_name & network_secret with your private values.
+# ============================================================
+
+services:
+  easytier:
+    image: easytier/easytier:v2.6.4
+    container_name: easytier
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      TZ: Asia/Shanghai
+    command:
+      - --hostname
+      - relay-node
+      - --ipv4
+      - 10.100.0.1/24
+      - --network-name
+      - my-home-mesh
+      - --network-secret
+      - REPLACE_WITH_STRONG_SECRET
+      - --listeners
+      - tcp://0.0.0.0:11010
+      - --listeners
+      - udp://0.0.0.0:11010
+      - --rpc-portal
+      - 127.0.0.1:15888
