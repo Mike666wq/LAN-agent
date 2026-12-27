@@ -34,9 +34,9 @@ flowchart LR
     ET -->|"et0 ↔ Meta"| Meta
     ET -->|"mint_easytier_nat SNAT"| PhoneLAN
 
-    Meta --> Rules["mihomo 规则引擎<br/>529 条规则 · 20 策略组"]
+    Meta --> Rules["mihomo 规则引擎<br/>533 条规则 · 20 策略组"]
     Port --> Rules
-    Local --> DNS["535 条 DNS 策略<br/>按域名分组 DoH"]
+    Local --> DNS["539 条 DNS 策略<br/>按域名分组 DoH"]
     Rules -->|"nat/OUTPUT cgroup 绕过"| Docker["宿主机 Docker 端口"]
     Rules --> Direct["国内 / 内网 DIRECT"]
     Rules --> Pools["媒体 · AI · 镜像 · 日常"]
@@ -58,7 +58,7 @@ flowchart LR
 1. **局域网透明接管与故障阻断（Fail-Closed）**  
    内核 `ip_forward=1` 且关闭 `send_redirects`，利用 `ip rule`（表 `2022`）把外部流量送入 `Meta` TUN。`mint_gateway` nftables forward 链在进入 `DOCKER-USER → MGW_LAN` 前先校验：来源为 `192.168.31.0/24` 且出口不是 `Meta` 的普通转发包直接丢弃，确保 TUN 异常时不会静默裸连泄漏。详见 [架构分析与真实验收](docs/architecture.md)。
 2. **规则与 DNS 严格同组对齐**  
-   公开版基于 `server/policy.json` 生成 **529 条流量规则**与 **535 条 DNS 策略**：海外 AI / 媒体 / 镜像域名强制绑定各自策略组的远程 DoH，国内与内网域名走国内/主路由解析，避免 DNS 出口与流量出口错位。详见 [策略设计与现网对照](docs/policy.md)。
+   公开版基于 `server/policy.json` 生成 **533 条流量规则**与 **539 条 DNS 策略**：海外 AI / 媒体 / 镜像域名强制绑定各自策略组的远程 DoH，国内与内网域名走国内/主路由解析，避免 DNS 出口与流量出口错位。详见 [策略设计与现网对照](docs/policy.md)。
 3. **EasyTier 跨网回家（防回环、SNAT 与 Docker 绕过）**  
    - **防回环**：`PROCESS-NAME,easytier-core,DIRECT` 与 `route-exclude-address: 10.100.0.0/24` 确保 EasyTier 的 STUN 打洞与虚拟网段不被 `Meta` 劫持；
    - **局域网互通**：`[[proxy_network]] 192.168.31.0/24` + `proxy_forward_by_system = true` + `mint_easytier_nat`（`et0 → wlo1 masquerade`），免改主路由静态路由；
@@ -90,7 +90,7 @@ flowchart LR
 ├── server/                     # Mihomo 服务端生成、策略、DNS、PAC 与 systemd 单元
 │   ├── gen-config.py           # 读取本地 provider 生成服务端/客户端配置并校验
 │   ├── gateway_profile.py      # 旁路由模式规则组、DNS 策略与 TUN（含 10.100.0.0/24 排除）
-│   ├── policy.json             # 529 条公开分流规则（含 easytier-core DIRECT）
+│   ├── policy.json             # 533 条公开分流规则（含 easytier-core DIRECT）
 │   ├── client-dns.conf / .nft  # dnsmasq（wlo1 + et0）与入站限制
 │   ├── pac-server.py / templates/
 │   ├── test-rules.py / rule-tests.json / gateway-tests.json
@@ -131,7 +131,7 @@ flowchart LR
 | `11010` / `127.0.0.1:15888` | EasyTier 端口 | 节点信令与中转（TCP/UDP）/ 本机 `easytier-cli` RPC |
 | `198.19.0.2/30` / `198.19.64.0/18` | `home-agent` 本地 | Android `tun0` 地址与 `mapdns` 假 IP 池（`MTU 1360`） |
 
-公开版生成 [529 条规则](server/policy.json)与 535 条 DNS 策略。生产统计还包含私有例外与订阅规则，切勿把公开版直接覆盖生产机。IPv6、其他 VPN 与蜂窝网络不在 IPv4 转发守卫保护范围内。
+公开版生成 [533 条规则](server/policy.json)与 539 条 DNS 策略。生产统计还包含私有例外与订阅规则，切勿把公开版直接覆盖生产机。IPv6、其他 VPN 与蜂窝网络不在 IPv4 转发守卫保护范围内。
 
 ---
 

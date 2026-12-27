@@ -2,7 +2,7 @@
 
 [项目入口](../README.md) · [系统架构](architecture.md) · [策略与 DNS](policy.md) · [服务端部署](deployment.md) · [运行维护](operations.md)
 
-在外出差、使用 4G/5G 或外部 Wi-Fi 时，可通过 **EasyTier 2.6.4** 将外出手机、平板、笔记本安全接入家中的 Linux Mint 网关（示例 `192.168.31.60` / `10.100.0.2`），完整复用家中 Mihomo 的 529 条分流规则、节点池、无污染远程 DoH 以及家庭局域网服务。
+在外出差、使用 4G/5G 或外部 Wi-Fi 时，可通过 **EasyTier 2.6.4** 将外出手机、平板、笔记本安全接入家中的 Linux Mint 网关（示例 `192.168.31.60` / `10.100.0.2`），完整复用家中 Mihomo 的 533 条分流规则、节点池、无污染远程 DoH 以及家庭局域网服务。
 
 > 本文档与 `easytier/` 目录下全部模板均采用脱敏占位参数（`10.100.0.0/24`、`10.100.0.1`、`10.100.0.2`、`relay.example.com`、`my-home-mesh`）。部署前请替换为自己的私有值并妥善保管 `network_secret`。
 
@@ -37,7 +37,7 @@ flowchart LR
     subgraph Mint["家中 Linux Mint（192.168.31.60）"]
         ETs -->|"port-forward :7897"| Mix["Mihomo 混合端口 :7897"]
         ETs -->|"ip rule 9002 → 表 2022<br/>MGW_LAN 放行 et0 ↔ Meta"| Meta["Meta TUN"]
-        Mix --> Core["Mihomo 规则引擎<br/>529 规则 + 远程 DoH"]
+        Mix --> Core["Mihomo 规则引擎<br/>533 规则 + 远程 DoH"]
         Meta --> Core
         Core -->|"nat/OUTPUT cgroup<br/>LOCAL RETURN"| Docker["宿主机 Docker 端口<br/>（如 :3000）"]
         ETs -->|"mint_easytier_nat<br/>SNAT masquerade"| LAN["家庭局域网<br/>192.168.31.0/24"]

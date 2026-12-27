@@ -22,6 +22,14 @@
       "expect": "媒体流"
     },
     {
+      "domain": "edge.prelude.dev",
+      "expect": "媒体流"
+    },
+    {
+      "domain": "app-measurement.com",
+      "expect": "AI-Gemini"
+    },
+    {
       "domain": "chatgpt.com",
       "expect": "AI-GPT"
     },
