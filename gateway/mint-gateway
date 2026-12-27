@@ -72,6 +72,7 @@ def guard(ip,test=False,portal=False):
  chain guard {{
   type filter hook forward priority -12; policy accept;
   iifname "{dev}" ip saddr {ip} ct status dnat return
+  iifname "{dev}" ip saddr {ip} ct direction reply ct status snat ct state {{ established, related }} counter return
   {bypass}
   iifname "{dev}" ip saddr {ip} oifname != "Meta" counter drop
  }}
