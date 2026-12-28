@@ -44,7 +44,7 @@ jobs:
             asset_suffix: macos-arm64
           - rust_target: x86_64-apple-darwin
             asset_suffix: macos-x64
-    runs-on: macos-14
+    runs-on: macos-15
     defaults:
       run:
         working-directory: desktop/home-agent
@@ -179,10 +179,17 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
-
       - name: Install Android SDK 34 & build-tools 34.0.0
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)"
+          if [[ -z "$SDKMANAGER" ]]; then
+            echo "sdkmanager not found under $SDK_DIR/cmdline-tools" >&2
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Run Android pure-Java unit tests
         run: bash build.sh --test
