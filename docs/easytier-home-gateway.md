@@ -336,7 +336,20 @@ adb install -r home-agent-v1.0.2-arm64.apk
 - **避免同机双开**：若平板使用 `u39-changeOS` 内嵌回家网关，请勿同时安装运行独立版 `home-agent`，以免抢占 Android 唯一 `VpnService` 槽位与 `:7897` / `:8080` / `:10808` 端口。
 - **与 `u39-changeOS` 生态联动**：平板在外模式启动回家网关后，内置运维助手「小 A」自动经 `127.0.0.1:7897`（EasyTier 虚拟 IP 端点直走 SOCKS5 `:10808`）访问家中 AI 服务或公网模型 API；远端 SSH 会话优先尝试 EasyTier SOCKS5 接入家中内网主机。
 
-### 7.2 家中 / 外出 PC（Windows / macOS / Linux）
+### 7.2 外出 PC / Mac（Home Agent Desktop `.dmg` / `.exe`，推荐）
+
+从 [GitHub Releases](https://github.com/Mike666wq/LAN-agent/releases) 下载对应桌面安装包（详细原理与构建说明见 [`desktop/home-agent/README.md`](../desktop/home-agent/README.md)）：
+
+- **macOS (Apple Silicon / Intel)**：`home-agent-v1.1.0-macos-arm64.dmg` / `home-agent-v1.1.0-macos-x64.dmg`
+- **Windows (x64 安装版 / 绿色版)**：`home-agent-v1.1.0-windows-x64-setup.exe` / `home-agent-v1.1.0-windows-x64-portable.zip`
+
+打开应用 → 点击 **配置**，填入与 Mint 一致的 `network_name`、`network_secret`（存入 macOS 钥匙串 / Windows 凭据管理器）、初始节点与独立虚拟 IP（例如 `10.100.0.11/24`）：
+
+- **整机透明网关 (TUN，推荐)**：启用原生 EasyTier 虚拟网卡（macOS 自动分配 `utunN`，Windows 使用 `HomeAgentTUN` + `wintun.dll`），自动下发 `0.0.0.0/0` 并把 DNS 指向 Mint `10.100.0.2:53`（Windows 额外写入防 SMHNR 泄漏的全局 NRPT 规则）；**仅启动时授权 1 次，停止或退出自动恢复原系统 DNS**。
+- **系统代理（免 TUN）**：Windows 用户级注册表零 UAC 切换；macOS 自动备份与还原 HTTP/HTTPS/SOCKS 代理。
+- **仅本地代理（零权限）**：仅在 `127.0.0.1:7897` / `:8080` / `:10808` 暴露代理端口。
+
+### 7.3 手动使用官方 EasyTier CLI / GUI（Linux 或无桌面环境）
 
 1. 复制 [`easytier/desktop.conf.example`](../easytier/desktop.conf.example)，修改 `hostname`、`ipv4`（如 `10.100.0.11/24`）、`network_name`、`network_secret`、`[[peer]]`。
 2. Linux 可复用 [`easytier/easytier@.service.example`](../easytier/easytier@.service.example)（`systemctl enable --now easytier@desktop`）；Windows / macOS 可在 EasyTier GUI 导入相同参数。

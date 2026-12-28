@@ -19,4 +19,10 @@ __pycache__/
 .DS_Store
 android/home-agent/libs-arm64/
 android/home-agent/build/
+desktop/home-agent/node_modules/
+desktop/home-agent/src-tauri/target/
+desktop/home-agent/src-tauri/resources/easytier/
+desktop/home-agent/dist/
 *.apk
+*.dmg
+*.exe

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Home Agent</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Home Agent</h1>
+        <span class="version-pill" id="appVersion">v1.1.0</span>
+        <p class="subtitle">EasyTier 回家透明网关 · 零 DNS 污染</p>
+      </div>
+      <span class="env-badge away" id="envBadge">在外模式</span>
+    </header>
+
+    <section class="banner banner-warn hidden" id="staleDnsBanner">
+      <div class="banner-text">
+        <strong>检测到上次异常退出残留 DNS 配置</strong>
+        <span>点击恢复将还原系统 DNS 并刷新缓存。</span>
+      </div>
+      <button class="btn-small btn-warn" id="btnRecoverDns">一键恢复 DNS</button>
+    </section>
+
+    <section class="banner banner-error hidden" id="errorBanner">
+      <div class="banner-text" id="errorText"></div>
+      <button class="btn-icon" id="btnDismissError" aria-label="关闭">×</button>
+    </section>
+
+    <main class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">网关状态</div>
+          <div class="card-meta" id="gwMeta">192.168.31.60 / 10.100.0.2</div>
+        </div>
+        <span class="status-pill stopped" id="statusPill">已停止</span>
+      </div>
+
+      <div class="metrics-grid">
+        <div class="metric-tile">
+          <div class="metric-label">当前模式</div>
+          <div class="metric-value accent" id="metricMode">整机透明网关 (TUN)</div>
+          <div class="metric-sub" id="metricModeSub">原生网卡 + Mint :53</div>
+        </div>
+        <div class="metric-tile">
+          <div class="metric-label">DNS 与流量</div>
+          <div class="metric-value green" id="metricTraffic">↑ 0B / ↓ 0B</div>
+          <div class="metric-sub" id="metricDnsSub">等待启动</div>
+        </div>
+        <div class="metric-tile">
+          <div class="metric-label">安全与组件</div>
+          <div class="metric-value green" id="metricSecret">凭据库 · 待配置</div>
+          <div class="metric-sub" id="metricVersion">EasyTier 2.6.4</div>
+        </div>
+        <div class="metric-tile">
+          <div class="metric-label">本地入口</div>
+          <div class="metric-value" id="metricHttp">HTTP :7897</div>
+          <div class="metric-sub" id="metricPorts">SOCKS :10808 · PAC :8080</div>
+        </div>
+      </div>
+
+      <button class="primary-cta start" id="btnToggle">一键启动回家网关</button>
+
+      <div class="action-row">
+        <button class="btn-secondary active" id="btnOpenConfig">配置</button>
+        <button class="btn-secondary" id="btnCopyProxy">复制代理</button>
+        <button class="btn-secondary" id="btnCopyPac">复制 PAC</button>
+        <button class="btn-secondary" id="btnOpenLogs">日志</button>
+      </div>
+    </main>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="card-title" id="peersTitle">实时组网节点 (0)</div>
+      </div>
+      <div class="peers-list" id="peersList">
+        <div class="empty-state">启动回家网关后显示实时组网节点与 P2P/中转延迟</div>
+      </div>
+    </section>
+
+    <section class="card tips-card">
+      <div class="card-title">使用提示</div>
+      <ol class="tips-list">
+        <li>点「配置」填入与服务端一致的网络名、网络密钥与中转节点。</li>
+        <li>「整机透明网关 (TUN)」启动时仅需授权 1 次，停止或退出会自动恢复系统 DNS。</li>
+        <li>若仅让浏览器/终端走代理，可切换「系统代理」或「仅本地代理」。</li>
+      </ol>
+    </section>
+  </div>
+
+  <!-- Config Modal -->
+  <div class="modal-backdrop hidden" id="configModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="configModalTitle">
+      <div class="modal-head">
+        <h2 id="configModalTitle">回家网关配置</h2>
+        <button class="btn-icon" id="btnCloseConfig" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label class="field-label">运行模式</label>
+          <div class="mode-cards" id="modeCards">
+            <button type="button" class="mode-card" data-mode="TRANSPARENT_TUN">
+              <strong>整机透明网关 (TUN)</strong>
+              <span>原生虚拟网卡 + Mint :53 零污染 DNS（推荐）</span>
+            </button>
+            <button type="button" class="mode-card" data-mode="SYSTEM_PROXY">
+              <strong>系统代理</strong>
+              <span>免 TUN，自动配置 HTTP / SOCKS 系统代理</span>
+            </button>
+            <button type="button" class="mode-card" data-mode="LOCAL_PROXY">
+              <strong>仅本地代理</strong>
+              <span>零权限，仅监听 7897 / 8080 / 10808</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="banner banner-warn hidden" id="subnetWarning">
+          <div class="banner-text">
+            <strong>虚拟 IP 网段不一致</strong>
+            <span>本机虚拟 IP 与 Mint EasyTier IP 不在同一 /24 网段，可能导致连接成功但无法上网。</span>
+          </div>
+        </div>
+
+        <div class="field-grid">
+          <div class="field-group">
+            <label class="field-label" for="cfgNetworkName">EasyTier 网络名</label>
+            <input id="cfgNetworkName" type="text" placeholder="my-home-mesh" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="cfgSecret">EasyTier 网络密钥</label>
+            <input id="cfgSecret" type="password" placeholder="首次启动必填" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="cfgPeers">初始节点 (peers，逗号分隔)</label>
+          <input id="cfgPeers" type="text" placeholder="tcp://relay.example.com:11010,udp://relay.example.com:11010" />
+        </div>
+
+        <div class="field-grid">
+          <div class="field-group">
+            <label class="field-label" for="cfgVirtualIp">本机虚拟 IPv4</label>
+            <input id="cfgVirtualIp" type="text" placeholder="10.100.0.11/24" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="cfgHostname">设备主机名</label>
+            <input id="cfgHostname" type="text" placeholder="home-agent-mac" />
+          </div>
+        </div>
+
+        <button type="button" class="advanced-toggle" id="btnToggleAdvanced">高级网络参数 ▸</button>
+        <div class="advanced-panel hidden" id="advancedPanel">
+          <div class="field-grid">
+            <div class="field-group">
+              <label class="field-label" for="cfgGatewayLanIp">Mint 局域网 IP</label>
+              <input id="cfgGatewayLanIp" type="text" placeholder="192.168.31.60" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="cfgGatewayEtIp">Mint EasyTier IP</label>
+              <input id="cfgGatewayEtIp" type="text" placeholder="10.100.0.2" />
+            </div>
+          </div>
+          <div class="field-grid-3">
+            <div class="field-group">
+              <label class="field-label" for="cfgMihomoPort">Mihomo 端口</label>
+              <input id="cfgMihomoPort" type="number" min="1024" max="65535" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="cfgPacPort">PAC 端口</label>
+              <input id="cfgPacPort" type="number" min="1024" max="65535" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="cfgSocksPort">SOCKS5 端口</label>
+              <input id="cfgSocksPort" type="number" min="1024" max="65535" />
+            </div>
+          </div>
+          <div class="inline-actions">
+            <button type="button" class="btn-small" id="btnManualRecoverDns">手动重置/恢复系统 DNS</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-secondary" id="btnCancelConfig">取消</button>
+        <button class="btn-primary" id="btnSaveConfig">保存配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Logs Modal -->
+  <div class="modal-backdrop hidden" id="logsModal">
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="logsModalTitle">
+      <div class="modal-head">
+        <h2 id="logsModalTitle">运行日志（已自动脱敏）</h2>
+        <button class="btn-icon" id="btnCloseLogs" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <pre class="logs-view" id="logsView"></pre>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-secondary" id="btnClearLogs">清空</button>
+        <button class="btn-primary" id="btnCopyLogs">复制日志</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

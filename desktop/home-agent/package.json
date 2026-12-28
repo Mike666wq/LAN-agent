@@ -1,0 +1,15 @@
+{
+  "name": "home-agent-desktop",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Cross-platform EasyTier transparent home gateway client (macOS / Windows)",
+  "scripts": {
+    "fetch:easytier": "node scripts/fetch-easytier.mjs",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

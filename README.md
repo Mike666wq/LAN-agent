@@ -17,7 +17,7 @@ flowchart LR
 
     subgraph Remote["外出网络（4G / 5G / 外部 Wi-Fi）"]
         AwayApp["Android 手机 · 平板<br/>home-agent（mapdns + --no-tun）"]
-        AwayPC["外出笔记本 / 官方 App<br/>（EasyTier et0）"]
+        AwayPC["macOS / Windows 笔记本<br/>Home Agent Desktop（TUN + Mint :53）"]
     end
 
     Relay["公网中转 VPS<br/>10.100.0.1/24<br/>TCP/UDP 11010"]
@@ -49,7 +49,7 @@ flowchart LR
 | **家庭透明旁路由** | 网关与 DNS 设为 `192.168.31.60` | 策略路由表 `2022` → `mint_gateway` 守卫 → `MGW_LAN` → `Meta` TUN | [架构](docs/architecture.md) · [运维](docs/operations.md) |
 | **Mac / PC 显式代理** | PAC `http://192.168.31.60:8080/proxy.pac` 或 `7897` | `pac-proxy` 分发规则，可选 `pac-guard` 每 60s 守护 | [运维](docs/operations.md) |
 | **Mac 外出 UU 远程** | `macos/mint-UU-mac.yaml` | 经家中 Mac mini 将 `:7897` 与 DNS 映射回本机回环 | [UU 远程](docs/uu-remote.md) |
-| **外出手机 / 平板 / PC 回家** | `home-agent`（APK 见 Releases）或 EasyTier 客户端 | `VpnService + mapdns`（零 DNS 污染）→ EasyTier P2P/中转 → Mint `:7897` / `et0` | [EasyTier 手册](docs/easytier-home-gateway.md) |
+| **外出手机 / 平板 / 电脑回家** | `home-agent`（APK / DMG / EXE 见 Releases）或官方 EasyTier | Android `VpnService + mapdns`；桌面端原生 TUN + Mint `:53`（防泄漏 NRPT） | [EasyTier 手册](docs/easytier-home-gateway.md) · [桌面端](desktop/home-agent/README.md) |
 
 ---
 
@@ -106,6 +106,8 @@ flowchart LR
 │   ├── easytier-nat.nft
 │   └── easytier-nat.service-dropin.conf
 ├── android/home-agent/         # 独立免 Root Android ARM64 客户端（APK 见 Releases）
+├── desktop/home-agent/         # 跨平台桌面端（Tauri v2，macOS .dmg / Windows .exe 见 Releases）
+├── .github/workflows/          # 多平台统一构建与发布 Release 工作流
 ├── macos/                      # Mac PAC 守护脚本、LaunchAgent 与 UU 远程配置
 ├── docs/                       # 7 篇架构、策略、部署、运维与排障手册
 ├── tests/check.py              # 端到端静态回归校验（规则、DNS、UU 配置、EasyTier 资产）
@@ -155,4 +157,4 @@ MIHOMO_BIN=/usr/local/bin/mihomo MIHOMO_DATA=/etc/mihomo python3 -B tests/check.
 
 发布前请务必阅读 [SECURITY.md](SECURITY.md)（不要提交订阅、真实公网 IP、个人域名、密钥、运行时配置或 `.so`/`.apk` 二进制）。
 
-本仓库原创代码及文档采用 [MIT License](LICENSE)。[mihomo](https://github.com/MetaCubeX/mihomo)、[metacubexd](https://github.com/MetaCubeX/metacubexd)、[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)、[dnsmasq](https://thekelleys.org.uk/dnsmasq/doc.html)、[EasyTier](https://github.com/EasyTier/EasyTier)、[hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel)、地理数据库和订阅数据按各自许可使用。Release 中的 `home-agent` APK 内置未修改的官方 EasyTier 与 `hev-socks5-tunnel` ARM64 组件。
+本仓库原创代码及文档采用 [MIT License](LICENSE)。[mihomo](https://github.com/MetaCubeX/mihomo)、[metacubexd](https://github.com/MetaCubeX/metacubexd)、[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)、[dnsmasq](https://thekelleys.org.uk/dnsmasq/doc.html)、[EasyTier](https://github.com/EasyTier/EasyTier)、[hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel)、[Wintun](https://www.wintun.net/)、[Tauri v2](https://v2.tauri.app/)、地理数据库和订阅数据按各自许可使用。Releases 中的 `home-agent` 安装包内置未修改的官方 EasyTier v2.6.4（Android 另含 `hev-socks5-tunnel`，Windows 另含 Wintun）组件。

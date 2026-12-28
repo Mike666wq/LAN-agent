@@ -45,8 +45,8 @@ if [[ "${1:-}" == "--test" ]]; then
   exit 0
 fi
 
-VERSION_CODE="${VERSION_CODE:-3}"
-VERSION_NAME="${VERSION_NAME:-1.0.2}"
+VERSION_CODE="${VERSION_CODE:-4}"
+VERSION_NAME="${VERSION_NAME:-1.1.0}"
 OUT_DIR="build"
 OUT_APK="$OUT_DIR/home-agent-v${VERSION_NAME}-arm64.apk"
 LIB_CACHE="libs-arm64"
