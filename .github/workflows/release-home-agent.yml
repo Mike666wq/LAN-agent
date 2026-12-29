@@ -247,7 +247,7 @@ jobs:
           ## 桌面端核心能力
 
           - **三种运行模式**：
-            1. **整机透明网关 (TUN，推荐)**：原生 EasyTier \`utun\` / \`HomeAgentTUN\` 出口节点 + \`--manual-routes 0.0.0.0/0\`；macOS 自动切换系统 DNS 至 Mint \`:53\`，Windows 自动配置防 SMHNR 泄漏的 NRPT 全局 DNS 规则；**单次授权，停止/退出自动无弹窗恢复 DNS**。
+            1. **整机透明网关 (TUN，推荐)**：原生 EasyTier \`utun\` / \`HomeAgentTUN\` 出口节点 + \`--manual-routes 0.0.0.0/1 128.0.0.0/1\`；macOS 自动切换系统 DNS 至 Mint \`:53\`，Windows 自动添加公网中转 \`/32\` 旁路并配置防 SMHNR 泄漏的 NRPT 全局 DNS 规则；**单次授权，停止/退出自动无弹窗恢复 DNS 与路由**。
             2. **系统代理（免 TUN）**：Windows 用户级注册表零 UAC 切换；macOS 自动备份与还原系统 HTTP/HTTPS/SOCKS 代理。
             3. **仅本地代理（零权限）**：仅在本地开放 \`127.0.0.1:7897\` / \`:8080\` / \`:10808\`。
           - **安全与体验**：\`network_secret\` 硬件/系统凭据库安全保存（macOS 钥匙串 / Windows 凭据管理器），绝不写入明文配置或命令行；启动前预解析中转域名与 STUN；异常退出后支持一键恢复系统 DNS。
@@ -257,11 +257,11 @@ jobs:
           - **macOS**：未公证的本地构建包首次打开如提示「无法验证开发者」，请执行 \`xattr -cr "/Applications/Home Agent.app"\` 或在「系统设置 → 隐私与安全性」点击「仍要打开」。
           - **Windows**：如 SmartScreen 提示未知发布者，点击「更多信息 → 仍要运行」；TUN 模式会弹出一次 UAC 授权。
           EOF
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
-            gh release edit "$TAG" --notes-file /tmp/release_notes.md
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* -R "${{ github.repository }}" --clobber
+            gh release edit "$TAG" -R "${{ github.repository }}" --notes-file /tmp/release_notes.md
           else
-            gh release create "$TAG" release-assets/* \
+            gh release create "$TAG" release-assets/* -R "${{ github.repository }}" \
               --title "Home Agent v${VER} (Android / macOS / Windows)" \
               --notes-file /tmp/release_notes.md
           fi
