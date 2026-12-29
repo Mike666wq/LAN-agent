@@ -413,8 +413,11 @@ pub fn build_easytier_args_with_options(
             args.push("true".to_string());
             args.push("--exit-nodes".to_string());
             args.push(cfg.gateway_et_ip.trim().to_string());
+            // Use two /1 split routes instead of 0.0.0.0/0 so longest-prefix matching beats
+            // DHCP default routes even when EasyTier assigns RouteMetric=9000 on Windows.
             args.push("--manual-routes".to_string());
-            args.push("0.0.0.0/0".to_string());
+            args.push("0.0.0.0/1".to_string());
+            args.push("128.0.0.0/1".to_string());
         }
         Mode::SystemProxy | Mode::LocalProxy => {
             args.push("--no-tun".to_string());
@@ -672,7 +675,9 @@ mod tests {
         assert!(!mac_args.contains(&"--no-tun".to_string()));
         assert!(mac_args.contains(&"--exit-nodes".to_string()));
         assert!(mac_args.contains(&"--manual-routes".to_string()));
-        assert!(mac_args.contains(&"0.0.0.0/0".to_string()));
+        assert!(mac_args.contains(&"0.0.0.0/1".to_string()));
+        assert!(mac_args.contains(&"128.0.0.0/1".to_string()));
+        assert!(!mac_args.contains(&"0.0.0.0/0".to_string()));
         assert!(mac_args.contains(&"--bind-device".to_string()));
         assert!(mac_args.contains(&"true".to_string()));
         assert!(mac_args.contains(&"--machine-id".to_string()));
