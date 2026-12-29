@@ -1,6 +1,6 @@
 use crate::store::{extract_uri_host, is_ip_literal, is_same_ipv4_slash24};
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
 const DEFAULT_STUN_HOSTS: &[(&str, u16)] = &[
@@ -8,6 +8,35 @@ const DEFAULT_STUN_HOSTS: &[(&str, u16)] = &[
     ("stun.hitv.com", 3478),
     ("stun.qq.com", 3478),
 ];
+
+/// Returns true only when 127.0.0.1:<port> is neither accepting connections (catches 0.0.0.0
+/// listeners such as VMware vmnat on Windows where SO_REUSEADDR can allow bind) nor failing bind.
+pub fn is_local_tcp_port_available(port: u16) -> bool {
+    let addr: SocketAddr = match format!("127.0.0.1:{port}").parse() {
+        Ok(a) => a,
+        Err(_) => return false,
+    };
+    if TcpStream::connect_timeout(&addr, Duration::from_millis(150)).is_ok() {
+        return false;
+    }
+    TcpListener::bind(addr).is_ok()
+}
+
+pub fn resolve_rpc_portal(preferred: &str) -> String {
+    if let Some(port_str) = preferred.rsplit(':').next() {
+        if let Ok(port) = port_str.parse::<u16>() {
+            if is_local_tcp_port_available(port) {
+                return preferred.to_string();
+            }
+        }
+    }
+    if let Ok(listener) = TcpListener::bind("127.0.0.1:0") {
+        if let Ok(addr) = listener.local_addr() {
+            return format!("127.0.0.1:{}", addr.port());
+        }
+    }
+    preferred.to_string()
+}
 
 /// Returns true only when this host has a local IPv4 interface in the same /24 as gateway_lan_ip
 /// AND gateway_lan_ip:mihomo_port accepts TCP connections (never probes :11010!).

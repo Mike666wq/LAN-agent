@@ -15,6 +15,7 @@ param(
 $ErrorActionPreference = "Continue"
 
 $LogFile = Join-Path $StateDir "easytier.log"
+$OutLogFile = Join-Path $StateDir "easytier.out.log"
 $ErrLogFile = Join-Path $StateDir "easytier.err.log"
 $PidFile = Join-Path $StateDir "easytier.pid"
 $ArgsFile = Join-Path $StateDir "args.list"
@@ -24,6 +25,7 @@ $DnsActiveFlag = Join-Path $StateDir "dns_active.flag"
 $HelperStatusFile = Join-Path $StateDir "helper.status"
 $HelperPidFile = Join-Path $StateDir "helper.pid"
 $NrptComment = "HomeAgentDNS"
+$FailedStatus = ""
 
 New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
 [System.IO.File]::WriteAllText($HelperPidFile, "$PID")
@@ -60,14 +62,16 @@ try {
 
     if (-not (Test-Path -LiteralPath $ArgsFile)) {
         Write-Log "ERROR: Missing args.list at $ArgsFile"
-        [System.IO.File]::WriteAllText($HelperStatusFile, "error:missing_args")
+        $FailedStatus = "error:missing_args"
+        [System.IO.File]::WriteAllText($HelperStatusFile, $FailedStatus)
         exit 1
     }
 
     $ArgLines = Get-Content -LiteralPath $ArgsFile -Encoding UTF8 | Where-Object { $_ -ne $null -and $_ -ne "" }
     if (-not $ArgLines -or $ArgLines.Count -eq 0) {
         Write-Log "ERROR: Empty args.list"
-        [System.IO.File]::WriteAllText($HelperStatusFile, "error:empty_args")
+        $FailedStatus = "error:empty_args"
+        [System.IO.File]::WriteAllText($HelperStatusFile, $FailedStatus)
         exit 1
     }
 
@@ -82,9 +86,9 @@ try {
     }
     $ArgString = $QuotedArgs -join " "
 
-    Write-Log "Starting easytier-core.exe (TUN=$TunName, ParentPid=$ParentPid)..."
+    Write-Log "Starting easytier-core.exe (TUN=$TunName, ParentPid=$ParentPid, RPC=$RpcPortal)..."
     $EtProc = Start-Process -FilePath $CoreBin -ArgumentList $ArgString -NoNewWindow -PassThru `
-        -RedirectStandardOutput $LogFile -RedirectStandardError $ErrLogFile
+        -RedirectStandardOutput $OutLogFile -RedirectStandardError $ErrLogFile
     [System.IO.File]::WriteAllText($PidFile, "$($EtProc.Id)")
 
     # Wait up to 25s for gateway peer to appear before setting DNS / NRPT
@@ -95,8 +99,15 @@ try {
             break
         }
         if ($EtProc.HasExited) {
-            Write-Log "ERROR: easytier-core.exe exited early with code $($EtProc.ExitCode)."
-            [System.IO.File]::WriteAllText($HelperStatusFile, "error:core_exited")
+            try { $EtProc.WaitForExit() } catch {}
+            $ExitCode = $EtProc.ExitCode
+            $LastErr = ""
+            if (Test-Path -LiteralPath $ErrLogFile) {
+                $LastErr = (Get-Content -LiteralPath $ErrLogFile -Encoding UTF8 -Tail 5 | Out-String).Trim()
+            }
+            Write-Log "ERROR: easytier-core.exe exited early (code=$ExitCode). $LastErr"
+            $FailedStatus = "error:core_exited"
+            [System.IO.File]::WriteAllText($HelperStatusFile, $FailedStatus)
             break
         }
         if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) {
@@ -140,14 +151,18 @@ try {
                 break
             }
             if ($EtProc.HasExited) {
-                Write-Log "easytier-core.exe exited unexpectedly; restoring DNS."
+                try { $EtProc.WaitForExit() } catch {}
+                $FailedStatus = "error:core_crashed"
+                Write-Log "easytier-core.exe exited unexpectedly (code=$($EtProc.ExitCode)); restoring DNS."
                 break
             }
             Start-Sleep -Milliseconds 500
         }
     }
 } finally {
-    [System.IO.File]::WriteAllText($HelperStatusFile, "stopping")
+    if (-not $FailedStatus) {
+        [System.IO.File]::WriteAllText($HelperStatusFile, "stopping")
+    }
     if ($EtProc -and -not $EtProc.HasExited) {
         Write-Log "Stopping easytier-core.exe (pid=$($EtProc.Id))..."
         try { Stop-Process -Id $EtProc.Id -Force -ErrorAction SilentlyContinue } catch {}
@@ -158,6 +173,10 @@ try {
             Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
         }
     }
-    [System.IO.File]::WriteAllText($HelperStatusFile, "stopped")
+    if ($FailedStatus) {
+        [System.IO.File]::WriteAllText($HelperStatusFile, $FailedStatus)
+    } else {
+        [System.IO.File]::WriteAllText($HelperStatusFile, "stopped")
+    }
     Write-Log "Windows TUN helper exited cleanly."
 }

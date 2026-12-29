@@ -1,11 +1,12 @@
 use crate::network;
 use crate::store::{
-    self, Config, MeshNode, MeshPeer, Mode, SecretStore, DEFAULT_RPC_PORTAL, EASYTIER_VERSION,
+    self, Config, ForwardOptions, MeshNode, MeshPeer, Mode, SecretStore, DEFAULT_RPC_PORTAL,
+    EASYTIER_VERSION,
 };
 use crate::sysproxy;
 use chrono::Local;
 use serde::Serialize;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -66,7 +67,8 @@ struct InnerState {
     child: Option<Child>,
     privileged_active: bool,
     poller_gen: u64,
-    log_offset: u64,
+    log_offsets: HashMap<String, u64>,
+    active_rpc_portal: String,
 }
 
 pub struct HomeAgentManager {
@@ -121,7 +123,8 @@ impl HomeAgentManager {
                 child: None,
                 privileged_active: false,
                 poller_gen: 0,
-                log_offset: 0,
+                log_offsets: HashMap::new(),
+                active_rpc_portal: DEFAULT_RPC_PORTAL.to_string(),
             })),
         }
     }
@@ -237,13 +240,58 @@ impl HomeAgentManager {
         let resolved_hosts = network::resolve_peer_hosts(&cfg.peer_list());
         let resolved_stuns = network::resolve_stun_servers();
         let effective_peers = store::build_effective_peers(&cfg, home_lan, &resolved_hosts);
-        let args = store::build_easytier_args(
+
+        // Pre-flight port conflict checks so occupied host ports (e.g. VMware vmnat :8080 or Clash Verge :7897)
+        // never crash EasyTier with os error 10048 / 10013.
+        let mihomo_free = network::is_local_tcp_port_available(cfg.mihomo_port);
+        let pac_free = network::is_local_tcp_port_available(cfg.pac_port);
+        let socks_free = network::is_local_tcp_port_available(cfg.local_socks_port);
+        let rpc_portal = network::resolve_rpc_portal(DEFAULT_RPC_PORTAL);
+
+        if cfg.mode != Mode::TransparentTun && !mihomo_free {
+            let msg = format!(
+                "本地端口 {} 已被其他程序（如 Clash Verge）占用。请关闭占用程序，或在「配置 → 高级网络参数」修改 Mihomo 端口；也可改用「整机透明网关 (TUN)」。",
+                cfg.mihomo_port
+            );
+            self.set_error(msg.clone());
+            return Err(msg);
+        }
+
+        let fwd = ForwardOptions {
+            forward_mihomo: mihomo_free,
+            forward_pac: pac_free,
+            enable_socks: socks_free,
+        };
+        if !mihomo_free {
+            self.append_log(&format!(
+                "WARN: 本地端口 {} 已被占用，TUN 模式已自动跳过该本地转发（整机透明代理不受影响）。",
+                cfg.mihomo_port
+            ));
+        }
+        if !pac_free {
+            self.append_log(&format!(
+                "WARN: 本地端口 {} 已被占用（如 VMware vmnat），已自动跳过 PAC 本地端口转发。",
+                cfg.pac_port
+            ));
+        }
+        if !socks_free {
+            self.append_log(&format!(
+                "WARN: 本地端口 {} 已被占用，已自动跳过 SOCKS5 本地端口。",
+                cfg.local_socks_port
+            ));
+        }
+        if rpc_portal != DEFAULT_RPC_PORTAL {
+            self.append_log(&format!("提示: RPC 默认端口已被占用，自动切换至 {rpc_portal}。"));
+        }
+
+        let args = store::build_easytier_args_with_options(
             &cfg,
             cfg.mode,
             &effective_peers,
             &resolved_stuns,
-            DEFAULT_RPC_PORTAL,
+            &rpc_portal,
             cfg!(target_os = "macos"),
+            fwd,
         );
 
         self.append_log(&format!(
@@ -265,12 +313,15 @@ impl HomeAgentManager {
             st.peers.clear();
             st.node = None;
             st.poller_gen += 1;
-            st.log_offset = 0;
+            st.log_offsets.clear();
+            st.active_rpc_portal = rpc_portal.clone();
             st.poller_gen
         };
 
         let result = match cfg.mode {
-            Mode::TransparentTun => self.start_tun_privileged(&cfg, &secret, &args, &core_bin, &cli_bin),
+            Mode::TransparentTun => {
+                self.start_tun_privileged(&cfg, &secret, &args, &core_bin, &cli_bin, &rpc_portal)
+            }
             Mode::SystemProxy | Mode::LocalProxy => self.start_notun_user(&cfg, &secret, &args, &core_bin),
         };
 
@@ -286,7 +337,7 @@ impl HomeAgentManager {
             return Err(err);
         }
 
-        self.spawn_poller(gen, cfg, cli_bin);
+        self.spawn_poller(gen, cfg, cli_bin, rpc_portal);
         Ok(())
     }
 
@@ -351,13 +402,15 @@ impl HomeAgentManager {
         args: &[String],
         core_bin: &Path,
         cli_bin: &Path,
+        rpc_portal: &str,
     ) -> Result<(), String> {
         fs::create_dir_all(&self.state_dir).map_err(|e| format!("创建状态目录失败: {e}"))?;
         let stop_file = self.state_dir.join("stop.flag");
         let _ = fs::remove_file(&stop_file);
         let _ = fs::remove_file(self.state_dir.join("dns_active.flag"));
-        let log_file = self.state_dir.join("easytier.log");
-        let _ = fs::write(&log_file, "");
+        for fname in ["easytier.log", "easytier.out.log", "easytier.err.log"] {
+            let _ = fs::write(self.state_dir.join(fname), "");
+        }
         let status_file = self.state_dir.join("helper.status");
         let _ = fs::write(&status_file, "starting");
 
@@ -385,7 +438,7 @@ impl HomeAgentManager {
                 sh_quote(&core_bin.to_string_lossy()),
                 sh_quote(&cli_bin.to_string_lossy()),
                 sh_quote(cfg.gateway_et_ip.trim()),
-                sh_quote(DEFAULT_RPC_PORTAL)
+                sh_quote(rpc_portal)
             );
             let osa_script = format!(
                 "do shell script \"{}\" with administrator privileges",
@@ -427,7 +480,7 @@ impl HomeAgentManager {
                 cli_bin.display(),
                 cfg.gateway_et_ip.trim(),
                 store::WINDOWS_TUN_NAME,
-                DEFAULT_RPC_PORTAL
+                rpc_portal
             );
             let launcher = format!(
                 "Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList '{}'",
@@ -607,7 +660,7 @@ subprocess.run(["killall", "-HUP", "mDNSResponder"], check=False)
         }
     }
 
-    fn spawn_poller(&self, gen: u64, cfg: Config, cli_bin: PathBuf) {
+    fn spawn_poller(&self, gen: u64, cfg: Config, cli_bin: PathBuf, rpc_portal: String) {
         let inner = Arc::clone(&self.inner);
         let state_dir = self.state_dir.clone();
         thread::spawn(move || {
@@ -620,21 +673,27 @@ subprocess.run(["killall", "-HUP", "mDNSResponder"], check=False)
                     }
                 }
 
-                // Tail helper log file when running in privileged TUN mode
-                let log_path = state_dir.join("easytier.log");
-                if log_path.is_file() {
-                    let prev_offset = inner.lock().unwrap().log_offset;
+                // Tail helper log + EasyTier stdout + stderr so errors always surface in UI Logs
+                for fname in ["easytier.log", "easytier.out.log", "easytier.err.log"] {
+                    let log_path = state_dir.join(fname);
+                    if !log_path.is_file() {
+                        continue;
+                    }
+                    let prev_offset = *inner.lock().unwrap().log_offsets.get(fname).unwrap_or(&0);
                     if let Ok(mut f) = File::open(&log_path) {
                         if let Ok(meta) = f.metadata() {
                             if meta.len() > prev_offset && f.seek(SeekFrom::Start(prev_offset)).is_ok() {
-                                let mut buf = String::new();
-                                if f.read_to_string(&mut buf).is_ok() {
+                                let mut buf = Vec::new();
+                                if f.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
+                                    let text = String::from_utf8_lossy(&buf);
                                     let mut st = inner.lock().unwrap();
-                                    st.log_offset = prev_offset + buf.len() as u64;
-                                    for ln in buf.lines() {
+                                    st.log_offsets
+                                        .insert(fname.to_string(), prev_offset + buf.len() as u64);
+                                    let prefix = if fname == "easytier.err.log" { "[easytier] " } else { "" };
+                                    for ln in text.lines() {
                                         let tr = ln.trim();
                                         if !tr.is_empty() {
-                                            push_log(&mut st.logs, tr);
+                                            push_log(&mut st.logs, &format!("{prefix}{tr}"));
                                         }
                                     }
                                 }
@@ -690,8 +749,8 @@ subprocess.run(["killall", "-HUP", "mDNSResponder"], check=False)
                 }
 
                 // Query EasyTier RPC peer & node tables
-                let peer_out = run_cli(&cli_bin, &["-p", DEFAULT_RPC_PORTAL, "peer"]);
-                let node_out = run_cli(&cli_bin, &["-p", DEFAULT_RPC_PORTAL, "node"]);
+                let peer_out = run_cli(&cli_bin, &["-p", &rpc_portal, "peer"]);
+                let node_out = run_cli(&cli_bin, &["-p", &rpc_portal, "node"]);
 
                 {
                     let mut st = inner.lock().unwrap();

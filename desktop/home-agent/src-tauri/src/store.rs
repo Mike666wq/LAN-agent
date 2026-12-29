@@ -336,7 +336,25 @@ pub fn build_effective_peers(
     out
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct ForwardOptions {
+    pub forward_mihomo: bool,
+    pub forward_pac: bool,
+    pub enable_socks: bool,
+}
+
+impl Default for ForwardOptions {
+    fn default() -> Self {
+        Self {
+            forward_mihomo: true,
+            forward_pac: true,
+            enable_socks: true,
+        }
+    }
+}
+
 /// Build EasyTier CLI arguments WITHOUT network_secret (passed strictly via ET_NETWORK_SECRET env).
+#[cfg(test)]
 pub fn build_easytier_args(
     cfg: &Config,
     mode: Mode,
@@ -345,9 +363,30 @@ pub fn build_easytier_args(
     rpc_portal: &str,
     is_macos: bool,
 ) -> Vec<String> {
+    build_easytier_args_with_options(
+        cfg,
+        mode,
+        effective_peers,
+        resolved_stuns,
+        rpc_portal,
+        is_macos,
+        ForwardOptions::default(),
+    )
+}
+
+pub fn build_easytier_args_with_options(
+    cfg: &Config,
+    mode: Mode,
+    effective_peers: &[String],
+    resolved_stuns: &[String],
+    rpc_portal: &str,
+    is_macos: bool,
+    fwd: ForwardOptions,
+) -> Vec<String> {
     let mut args = vec![
         "--console-log-level".to_string(),
         "warn".to_string(),
+        "--no-listener".to_string(),
         "--ipv4".to_string(),
         cfg.local_virtual_ip.trim().to_string(),
         "--hostname".to_string(),
@@ -408,18 +447,24 @@ pub fn build_easytier_args(
     }
 
     let gw_et = cfg.gateway_et_ip.trim();
-    args.push("--port-forward".to_string());
-    args.push(format!(
-        "tcp://127.0.0.1:{}/{gw_et}:{}",
-        cfg.mihomo_port, cfg.mihomo_port
-    ));
-    args.push("--port-forward".to_string());
-    args.push(format!(
-        "tcp://127.0.0.1:{}/{gw_et}:{}",
-        cfg.pac_port, cfg.pac_port
-    ));
-    args.push("--socks5".to_string());
-    args.push(cfg.local_socks_port.to_string());
+    if fwd.forward_mihomo {
+        args.push("--port-forward".to_string());
+        args.push(format!(
+            "tcp://127.0.0.1:{}/{gw_et}:{}",
+            cfg.mihomo_port, cfg.mihomo_port
+        ));
+    }
+    if fwd.forward_pac {
+        args.push("--port-forward".to_string());
+        args.push(format!(
+            "tcp://127.0.0.1:{}/{gw_et}:{}",
+            cfg.pac_port, cfg.pac_port
+        ));
+    }
+    if fwd.enable_socks {
+        args.push("--socks5".to_string());
+        args.push(cfg.local_socks_port.to_string());
+    }
     args.push("--rpc-portal".to_string());
     args.push(non_blank(rpc_portal, DEFAULT_RPC_PORTAL));
     args.push("--rpc-portal-whitelist".to_string());
@@ -621,6 +666,7 @@ mod tests {
         let stuns = vec!["119.29.29.29:3478".to_string()];
 
         let mac_args = build_easytier_args(&cfg, Mode::TransparentTun, &peers, &stuns, DEFAULT_RPC_PORTAL, true);
+        assert!(mac_args.contains(&"--no-listener".to_string()));
         assert!(!mac_args.contains(&"--network-secret".to_string()));
         assert!(!mac_args.contains(&"--dev-name".to_string()));
         assert!(!mac_args.contains(&"--no-tun".to_string()));
@@ -634,6 +680,23 @@ mod tests {
         let win_args = build_easytier_args(&cfg, Mode::TransparentTun, &peers, &stuns, DEFAULT_RPC_PORTAL, false);
         assert!(win_args.contains(&"--dev-name".to_string()));
         assert!(win_args.contains(&WINDOWS_TUN_NAME.to_string()));
+
+        let skipped = build_easytier_args_with_options(
+            &cfg,
+            Mode::TransparentTun,
+            &peers,
+            &stuns,
+            DEFAULT_RPC_PORTAL,
+            false,
+            ForwardOptions {
+                forward_mihomo: false,
+                forward_pac: false,
+                enable_socks: true,
+            },
+        );
+        assert!(!skipped.iter().any(|a| a.contains(":7897")));
+        assert!(!skipped.iter().any(|a| a.contains(":8080")));
+        assert!(skipped.contains(&"--socks5".to_string()));
     }
 
     #[test]

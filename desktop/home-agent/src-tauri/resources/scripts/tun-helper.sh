@@ -31,6 +31,7 @@ HELPER_PID_FILE="$STATE_DIR/helper.pid"
 ET_PID=""
 DNS_CHANGED=0
 BACKUP_SVC=""
+FAILED_STATUS=""
 
 mkdir -p "$STATE_DIR"
 touch "$LOG_FILE"
@@ -89,7 +90,9 @@ PY
 
 cleanup() {
   set +e
-  echo "stopping" > "$HELPER_STATUS_FILE"
+  if [[ -z "$FAILED_STATUS" ]]; then
+    echo "stopping" > "$HELPER_STATUS_FILE"
+  fi
   if [[ -n "$ET_PID" ]] && kill -0 "$ET_PID" 2>/dev/null; then
     log "Stopping easytier-core (pid=$ET_PID)..."
     kill -TERM "$ET_PID" 2>/dev/null || true
@@ -105,7 +108,11 @@ cleanup() {
     restore_dns
   fi
   rm -f "$PID_FILE" "$SECRET_FILE" "$STOP_FILE" "$HELPER_PID_FILE"
-  echo "stopped" > "$HELPER_STATUS_FILE"
+  if [[ -n "$FAILED_STATUS" ]]; then
+    echo "$FAILED_STATUS" > "$HELPER_STATUS_FILE"
+  else
+    echo "stopped" > "$HELPER_STATUS_FILE"
+  fi
   log "TUN helper exited cleanly."
 }
 trap cleanup EXIT INT TERM
@@ -125,7 +132,8 @@ export ET_NETWORK_SECRET
 
 if [[ ! -f "$ARGS_FILE" ]]; then
   log "ERROR: Missing args file: $ARGS_FILE"
-  echo "error:missing_args" > "$HELPER_STATUS_FILE"
+  FAILED_STATUS="error:missing_args"
+  echo "$FAILED_STATUS" > "$HELPER_STATUS_FILE"
   exit 1
 fi
 
@@ -136,7 +144,8 @@ done < "$ARGS_FILE"
 
 if [[ "${#ARGS[@]}" -eq 0 ]]; then
   log "ERROR: Empty args file"
-  echo "error:empty_args" > "$HELPER_STATUS_FILE"
+  FAILED_STATUS="error:empty_args"
+  echo "$FAILED_STATUS" > "$HELPER_STATUS_FILE"
   exit 1
 fi
 
@@ -154,7 +163,8 @@ for i in $(seq 1 50); do
   fi
   if ! kill -0 "$ET_PID" 2>/dev/null; then
     log "ERROR: easytier-core exited early during startup."
-    echo "error:core_exited" > "$HELPER_STATUS_FILE"
+    FAILED_STATUS="error:core_exited"
+    echo "$FAILED_STATUS" > "$HELPER_STATUS_FILE"
     exit 1
   fi
   if ! kill -0 "$PARENT_PID" 2>/dev/null; then
