@@ -10,12 +10,12 @@ Android App / 系统 DNS
         └── libhev-socks5-tunnel.so (mapdns 198.19.0.1:53 / 198.19.64.0/18)
               └── 127.0.0.1:7897 (EasyTier port-forward)
                     └── libeasytier.so (v2.6.4 --no-tun --bind-device false --machine-id <UUID>)
-                          └── 家中 Mint EasyTier (10.100.0.2) -> Mihomo :7897（规则分流 + 远程无污染解析）
+                          └── 内网网关 EasyTier (10.100.0.2) -> Mihomo :7897（规则分流 + 远程无污染解析）
 ```
 
 ## 核心特性
 
-- **整机透明 VPN（默认）**：基于 Android 官方 `VpnService` + `hev-socks5-tunnel`（内置 `mapdns`）+ EasyTier 2.6.4 `--no-tun`，将整机流量与域名查询原样送回家中 Mint Mihomo 进行分流与远程解析。
+- **整机透明 VPN（默认）**：基于 Android 官方 `VpnService` + `hev-socks5-tunnel`（内置 `mapdns`）+ EasyTier 2.6.4 `--no-tun`，将整机流量与域名查询原样送回内网网关的 Mihomo 进行分流与远程解析。
 - **仅本地代理模式**：不占系统 VPN 槽位，仅在本地开放 HTTP/SOCKS5 (`:7897`)、PAC (`:8080`) 与 EasyTier SOCKS5 (`:10808`)。
 - **Android 运行时兼容**：
   - 启动前通过 Android `InetAddress` 预解析中转域名与 STUN IPv4（`stun.miwifi.com` / `stun.hitv.com`），避免缺少 `/etc/resolv.conf` 导致静态 musl 二进制解析超时。

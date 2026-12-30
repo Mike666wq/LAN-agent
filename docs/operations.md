@@ -4,7 +4,7 @@
 
 ## 先确认网络条件
 
-示例机器只有一块 LAN 网卡 `wlo1`，主路由 `.1`、mint `.60` 使用 `192.168.31.0/24`。为服务器保留地址，确认 Wi-Fi 无客户端隔离。换网段时同步修改 `gateway/mint-gateway` 的 LAN 常量、单机保护地址、状态示例、测试 DNS、接口名与 sysctl 键，并检查 `server/` 全部地址和反查后缀及 Mac PAC_URL。脚本单设备模式保留末段 0、1、60、203、204、255，网段模式按整段放行。
+示例机器只有一块 LAN 网卡 `wlo1`，主路由 `.1`、mint `.60` 使用 `192.168.31.0/24`。为服务器保留地址，确认 Wi-Fi 无客户端隔离。换网段时同步修改 `gateway/mint-gateway` 的 LAN 常量、单机保护地址、状态示例、测试 DNS、接口名与 sysctl 键，并检查 `server/` 全部地址和反查后缀及 macOS 的 PAC_URL。脚本单设备模式保留末段 0、1、60、203、204、255，网段模式按整段放行。
 
 本项目依赖现有 Docker 的 iptables 后端和 DOCKER-USER 跳转。不要为通过检查手工添加空链。原生 nftables Docker 后端、无 Docker 主机、多出口和不同接口名需要重新设计挂接。示例基于 iptables-nft，保持默认 FORWARD DROP。先备份防火墙和当前网络配置，保留控制台或独立管理网络。
 
@@ -52,7 +52,7 @@ nft list table ip mint_gateway
 
 `check` 输出路由、链和一次 DNS 结果，不会替你判断策略是否正确。`reload` 重建专属规则和计数，主路由和 DHCP 都不动。状态是 active (exited) 符合 oneshot 的设计。系统或 Docker 重启后重新核验跳转及计数。不要通过清空全机防火墙排障。
 
-## 手机、电视和其他终端
+## 内网设备接入
 
 记下原 IP、DNS 与代理设置。在 Wi-Fi 详情将 DHCP 改为静态，iOS 在配置 IP 中选手动，网关字段名可能为路由器。每台设备使用不同且已保留的地址。不要把示例地址复制给第二台设备。
 
@@ -64,21 +64,21 @@ nft list table ip mint_gateway
 | 备用 DNS | 留空，系统必须填写时可重复首选值 |
 | Wi-Fi HTTP 代理 | 无 |
 
-首次验收暂时关闭手机 VPN、自动切换移动数据、浏览器安全 DNS 和私人 DNS。分别访问国内、海外、AI 网站，查看 metacubexd 中该源 IP 的 Tun 类型和上下行字节。WebRTC 另看 UDP 3478 的实际策略。恢复客户端原有隐私功能后重测。只改 DNS 不会改变出口。无法设网关的设备可按应用能力选用显式代理或 PAC。
+首次验收暂时关闭客户端 VPN、自动切换移动数据、浏览器安全 DNS 和私人 DNS。分别访问国内、海外、AI 网站，查看 metacubexd 中该源 IP 的 Tun 类型和上下行字节。WebRTC 另看 UDP 3478 的实际策略。恢复客户端原有隐私功能后重测。只改 DNS 不会改变出口。无法设网关的设备可按应用能力选用显式代理或 PAC。
 
-## Mac 三种接入方式
+## macOS 客户端的三种接入方式
 
 1. 日常使用系统自动代理，地址为 `http://192.168.31.60:8080/proxy.pac`。检查活动服务 `networksetup -getautoproxyurl "Ethernet"`。PAC 只对支持它的应用有效。终端可用 `curl --proxy http://192.168.31.60:7897 https://example.org/ -I` 单独检验混合端口。
 2. 需要更多应用和 UDP 时，将 `http://192.168.31.60:8080/client-upstream.yaml` 导入 Clash Verge，允许 TUN，关闭会替换模板 DNS 的覆写。Fake-IP 留在 Mac，LAN 和可选 EasyTier 两个 SOCKS5 地址从隧道路由排除。DNS 列表中的两个地址不保证严格主备顺序。SOCKS5 fallback 的探测与 DNS 查询是两件事。未验证组网路径时不要依赖它离家使用。
-3. Mac 也可以只改网关与 DNS，关闭本地 TUN、PAC 和守护后再验证。多个入口并用时，应用可能先连 7897，不能据此判断透明链路。
+3. macOS 客户端也可以只改网关与 DNS，关闭本地 TUN、PAC 和守护后再验证。多个入口并用时，应用可能先连 7897，不能据此判断透明链路。
 
 ### 外网使用 UU 远程
 
-外出时可通过家中 Mac mini 将 mint 的混合代理和 DNS 映射到外部 Mac 的回环端口。选择 [UU 专用 TCP 配置](../macos/mint-UU-mac.yaml)，按 [接入与恢复指南](uu-remote.md) 先验证映射再启动 TUN。
+外出时可通过内网转发设备 将 mint 的混合代理和 DNS 映射到远程客户端的回环端口。选择 [UU 专用 TCP 配置](../macos/mint-UU-mac.yaml)，按 [接入与恢复指南](uu-remote.md) 先验证映射再启动 TUN。
 
 ### 可选的 PAC 守护
 
-仅建议在常驻可信 LAN 的 Mac 上启用。该脚本根据默认路由选择网络服务，检查地址与启用状态，尝试 GET 成功后写回并复读。它不能验证 HTTP 服务器身份或 PAC 内容。漫游到另一个同地址网络有风险。已有同类守护时不要再安装第二份。以下操作从仓库根目录执行，`--check` 仅报告状态，LaunchAgent 会修改代理设置。
+仅建议在常驻可信 LAN 的 macOS 客户端上启用。该脚本根据默认路由选择网络服务，检查地址与启用状态，尝试 GET 成功后写回并复读。它不能验证 HTTP 服务器身份或 PAC 内容。漫游到另一个同地址网络有风险。已有同类守护时不要再安装第二份。以下操作从仓库根目录执行，`--check` 仅报告状态，LaunchAgent 会修改代理设置。
 
 ```bash
 bash macos/pac-guard.sh --check
@@ -131,4 +131,4 @@ ls -A /opt/mihomo-migrate/releases
 
 **回退先恢复客户端**。从全段退回单台用 `mint-gateway add 192.168.31.177`。完全撤销授权用 `mint-gateway rollback`，随后执行 `mint-gateway status`，确认专属链、跳转与守卫已移除，redirect 值已恢复。仅停止 systemd 单元不会移除规则。脚本不会关闭系统 IPv4 转发或停止其他代理服务。若曾手动改变系统转发值，按备份和 Docker 需求单独处理。
 
-> 远程设备（外出手机、平板、笔记本）通过 EasyTier 接入本网关时的参数规划、客户端配置与常见故障排查（如 Docker `nat/OUTPUT` 绕过、私人 DNS 报错、多设备互踢），请见 [EasyTier 回家透明网关](easytier-home-gateway.md)。
+> 远程客户端通过 EasyTier 接入本网关时的参数规划、客户端配置与常见故障排查（如 Docker `nat/OUTPUT` 绕过、私人 DNS 报错、多设备互踢），请见 [EasyTier 回家透明网关](easytier-home-gateway.md)。

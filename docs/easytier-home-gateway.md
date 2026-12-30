@@ -2,7 +2,7 @@
 
 [项目入口](../README.md) · [系统架构](architecture.md) · [策略与 DNS](policy.md) · [服务端部署](deployment.md) · [运行维护](operations.md)
 
-在外出差、使用 4G/5G 或外部 Wi-Fi 时，可通过 **EasyTier 2.6.4** 将外出手机、平板、笔记本安全接入家中的 Linux Mint 网关（示例 `192.168.31.60` / `10.100.0.2`），完整复用家中 Mihomo 的 533 条分流规则、节点池、无污染远程 DoH 以及家庭局域网服务。
+在外出差、使用 4G/5G 或外部 Wi-Fi 时，可通过 **EasyTier 2.6.4** 将远程客户端安全接入内网的 Linux 网关（示例 `192.168.31.60` / `10.100.0.2`），完整复用网关上的 Mihomo 的 533 条分流规则、节点池、无污染远程 DoH 以及家庭局域网服务。
 
 > 本文档与 `easytier/` 目录下全部模板均采用脱敏占位参数（`10.100.0.0/24`、`10.100.0.1`、`10.100.0.2`、`relay.example.com`、`my-home-mesh`）。部署前请替换为自己的私有值并妥善保管 `network_secret`。
 
@@ -10,31 +10,31 @@
 
 ## 1. 为什么需要 EasyTier 回家网关 & 总体拓扑
 
-传统家庭透明旁路由（将局域网设备网关设为 `192.168.31.60`）只在家庭 Wi-Fi 内有效。离开家庭局域网后，手机和笔记本面临三个问题：
-1. **无公网 IPv4 / 对称 NAT**：普通家用宽带无法从外网直接连回家中 `192.168.31.60`。
+传统家庭透明旁路由（将局域网设备网关设为 `192.168.31.60`）只在家庭 Wi-Fi 内有效。离开家庭局域网后，远程客户端面临三个问题：
+1. **无公网 IPv4 / 对称 NAT**：普通家用宽带无法从外网直接连回内网网关 `192.168.31.60`。
 2. **DNS 污染与系统「私人 DNS」冲突**：在 4G/5G 蜂窝网络下，直接发往公网的明文 DNS 会被污染；若开启 Android 系统「私人 DNS（DoT `:853`）」，系统往往会绕过 VPN 隧道直接走物理 5G 网卡探测 `dns.google:853` / `one.one.one.one:853`，导致持续报错甚至断网。
-3. **内外网服务割裂**：家中 NAS、SSH 服务器和本地 Docker 服务（如 `:3000` WebUI）无法直接访问。
+3. **内外网服务割裂**：内网 NAS、SSH 服务器和本地 Docker 服务（如 `:3000` WebUI）无法直接访问。
 
 ```mermaid
 flowchart LR
     subgraph Remote["在外网络（4G / 5G / 外部 Wi-Fi）"]
-        subgraph Phone["路径 A：home-agent（推荐，免 Root）"]
-            App["手机 / 平板全部 App"] -->|"tun0 198.19.0.2/30<br/>DNS 198.19.0.1:53"| Hev["hev-socks5-tunnel<br/>mapdns 198.19.64.0/18"]
+        subgraph MobileClient["路径 A：home-agent（推荐，免 Root）"]
+            App["移动客户端应用"] -->|"tun0 198.19.0.2/30<br/>DNS 198.19.0.1:53"| Hev["hev-socks5-tunnel<br/>mapdns 198.19.64.0/18"]
             Hev -->|"SOCKS5 域名模式<br/>127.0.0.1:7897"| ETc["EasyTier 2.6.4<br/>--no-tun · --machine-id UUID"]
         end
         Official["路径 B：官方 EasyTier App<br/>et0 10.100.0.20/24<br/>出口节点 = 10.100.0.2<br/>自定义路由 = 0.0.0.0/0"]
-        PC["外出笔记本 / PC<br/>et0 10.100.0.11/24"]
+        PC["桌面客户端<br/>et0 10.100.0.11/24"]
     end
 
     Relay["公网中转 VPS<br/>10.100.0.1/24<br/>TCP/UDP 11010（信令 / 兜底中转）"]
 
-    ETc -->|"加密 P2P 优先<br/>（失败经中转）"| ETs["Linux Mint 网关<br/>et0 10.100.0.2/24"]
+    ETc -->|"加密 P2P 优先<br/>（失败经中转）"| ETs["Linux 网关<br/>et0 10.100.0.2/24"]
     Official -->|"加密 P2P / 中转"| ETs
     PC -->|"加密 P2P / 中转"| ETs
     ETc -. "STUN / 握手" .-> Relay
     Relay -.-> ETs
 
-    subgraph Mint["家中 Linux Mint（192.168.31.60）"]
+    subgraph Mint["内网网关（192.168.31.60）"]
         ETs -->|"port-forward :7897"| Mix["Mihomo 混合端口 :7897"]
         ETs -->|"ip rule 9002 → 表 2022<br/>MGW_LAN 放行 et0 ↔ Meta"| Meta["Meta TUN"]
         Mix --> Core["Mihomo 规则引擎<br/>533 规则 + 远程 DoH"]
@@ -49,9 +49,9 @@ flowchart LR
 
 | 接入方案 | 是否占 VPN 槽位 | 全 App 透明 | 5G 零 DNS 污染 | 适用场景 |
 |---|---|---|---|---|
-| **`home-agent` · 整机透明 VPN（推荐）** | 是（免 Root） | 是 | **是**（内置 `mapdns`） | 在外手机 / 平板主力使用，无需开启系统私人 DNS |
+| **`home-agent` · 整机透明 VPN（推荐）** | 是（免 Root） | 是 | **是**（内置 `mapdns`） | 移动客户端接入，无需开启系统私人 DNS |
 | **`home-agent` · 仅本地代理** | 否 | 否 | 经代理请求无污染 | 已占用系统 VPN 或仅让指定 App/终端走 `:7897` / `:8080` / `:10808` |
-| **PC EasyTier（Windows / macOS / Linux）** | 创建虚拟网卡 `et0` | 配合系统代理/PAC | 经 Mint 代理无污染 | 笔记本在外访问家中内网、SSH 与代理 |
+| **桌面端 EasyTier（Windows / macOS / Linux）** | 创建虚拟网卡 `et0` | 配合系统代理/PAC | 经 Mint 代理无污染 | 远程访问内网、SSH 与代理 |
 | **官方 EasyTier App · 显式代理** | 是 | 否（需手填代理） | 经代理请求无污染 | 仅浏览器或单 App 配置 `10.100.0.2:7897` / PAC |
 | **官方 EasyTier App · 出口节点** | 是 | 是（需加 `0.0.0.0/0`） | 否（需另配浏览器 DoH） | 已有官方 App 且不想装独立客户端 |
 
@@ -63,21 +63,21 @@ flowchart LR
 
 1. **虚拟二/三层加密网络**：所有拥有相同 `network_name` 与 `network_secret` 的节点会组成一个端到端加密（WireGuard/AEAD）的虚拟网段（本文示例 `10.100.0.0/24`）。
 2. **中转节点（Relay）的角色**：公网 VPS（`10.100.0.1/24`）**不负责解密或代理你的上网流量**，只做两件事：
-   - 节点注册与路由信令交换（让外出手机知道 Mint `10.100.0.2` 在线以及它的公网地址）；
+   - 节点注册与路由信令交换（让远程客户端知道 Mint `10.100.0.2` 在线以及它的公网地址）；
    - 当两端都处于严格对称 NAT 导致 UDP/TCP 打洞失败时，作为加密密文的转发跳板（`cost = relay`）。
-3. **自动 P2P 优先**：手机、Mint 各自向 STUN 服务器探测 NAT 类型并尝试打洞；一旦打洞成功，流量直接从手机 5G/外部 Wi-Fi 加密点对点飞向家中 Mint（`cost = p2p`），不再经过 VPS 带宽。
+3. **自动 P2P 优先**：客户端与网关分别向 STUN 服务器探测 NAT 类型并尝试打洞；一旦打洞成功，流量直接从移动网络或外部 Wi-Fi 经加密点对点链路发送到内网网关（`cost = p2p`），不再经过 VPS 带宽。
 4. **防回环关键**：在 Mint 上，`easytier-core` 发起的 STUN 探测、打洞包和中转握手包**绝不能被 Mint 的 Mihomo 送进海外代理节点**，否则 Mint 在中转节点眼里会变成「海外 IP」，打洞必败且延迟飙升。这就是 [`server/policy.json`](../server/policy.json) 第一批规则必须写 `PROCESS-NAME,easytier-core,DIRECT` 的原因。
 
 ### 2.2 路径 A（推荐）：`home-agent` 整机透明 VPN 逐跳跟踪
 
-假设你在外面用 5G 打开手机 App 访问 `https://api.x.com`：
+以远程客户端通过 5G 访问 `https://api.x.com` 为例：
 
 1. **DNS 拦截（`tun0` → `mapdns`）**：  
    Android `VpnService` 建立虚拟网卡 `tun0`（IP `198.19.0.2/30`，`MTU 1360`），把默认路由 `0.0.0.0/0` 与 DNS `198.19.0.1` 全部指向 `tun0`。App 发起 `api.x.com` 的 DNS 查询，被 `libhev-socks5-tunnel.so` 内置的 `mapdns` 拦截。
 2. **假 IP 映射（避免 5G DNS 污染与 `:853` 探测）**：  
    `mapdns` **不向外网发任何 UDP 53 查询**，而是立即从 `198.19.64.0/18` 分配一个本地假 IP（例如 `198.19.64.12`）返回给 App，并在内存记录 `198.19.64.12 ↔ api.x.com`。
 3. **域名还原与防回环绕行**：  
-   App 向 `198.19.64.12:443` 发起 TCP 连接 → `hev-socks5-tunnel` 从内存映射表中查回真实域名 `api.x.com` → 以 **SOCKS5 域名模式（`ATYP=DOMAINNAME`）** 发往手机回环地址 `127.0.0.1:7897`。  
+   App 向 `198.19.64.12:443` 发起 TCP 连接 → `hev-socks5-tunnel` 从内存映射表中查回真实域名 `api.x.com` → 以 **SOCKS5 域名模式（`ATYP=DOMAINNAME`）** 发往客户端回环地址 `127.0.0.1:7897`。
    同时，`HomeAgentVpnService` 调用了 `builder.addDisallowedApplication(getPackageName())`，因此 `home-agent` 及其拉起的子进程 `libeasytier.so` 发出的物理 5G 流量**完全绕过 `tun0`**，绝不会发生「隧道包再次被 `tun0` 捕获」的死循环。
 4. **EasyTier 端口转发（`--no-tun`）**：  
    `libeasytier.so` 运行在 `--no-tun` 模式（不申请第二张 TUN 网卡，因为 Android 同一时间只允许一个 App 占用 `VpnService`），并开启：
@@ -88,7 +88,7 @@ flowchart LR
    ```
    本地 `127.0.0.1:7897` 收到的 SOCKS5 请求被加密送进 EasyTier 隧道，在 Mint 侧的 `10.100.0.2:7897`（Mihomo `mixed-port`）出口解开。
 5. **Mint 远程分流与远程 DoH 解析**：  
-   Mint 上的 Mihomo 收到的是**包含真实域名 `api.x.com` 的 SOCKS5 请求**，直接匹配 `server/policy.json` 规则（命中 `媒体流` 组）并通过该组指定的海外 DoH 在远端完成 DNS 解析，随后从 Mint `wlo1` 发出节点连接。回包原路加密返回手机 App。国内网站（如 `www.baidu.com`）与家庭内网地址则在 Mint 上命中 `DIRECT`。
+   Mint 上的 Mihomo 收到的是**包含真实域名 `api.x.com` 的 SOCKS5 请求**，直接匹配 `server/policy.json` 规则（命中 `媒体流` 组）并通过该组指定的海外 DoH 在远端完成 DNS 解析，随后从 Mint `wlo1` 发出节点连接。回包原路加密返回客户端 App。国内网站（如 `www.baidu.com`）与家庭内网地址则在 Mint 上命中 `DIRECT`。
 
 > 这就是为什么路径 A 无需修改任何 App 设置、无需开启系统「私人 DNS」，也无需在 Mint 侧对 `home-agent` 做复杂的策略路由或 DNS 劫持——**域名从头到尾都没经过 5G 运营商 DNS**。
 
@@ -96,7 +96,7 @@ flowchart LR
 
 当外出设备使用官方 EasyTier App 并填写 **出口节点 = `10.100.0.2`** + **自定义路由 = `0.0.0.0/0`** 时，走的是另一条三层 IP 转发链路：
 
-1. **手机发出原始 IP 包**：源 IP 为手机虚拟 IP（如 `10.100.0.20`），目的 IP 为外网目标 IP（如 `1.1.1.1:443`），通过 EasyTier 隧道到达 Mint 的虚拟网卡 `et0`。
+1. **客户端发出原始 IP 包**：源 IP 为客户端虚拟 IP（如 `10.100.0.20`），目的 IP 为外网目标 IP（如 `1.1.1.1:443`），通过 EasyTier 隧道到达 Mint 的虚拟网卡 `et0`。
 2. **Mint 策略路由选路**：数据包进入 Mint 内核 `FORWARD` 阶段：
    - 目的地址在 `10.100.0.0/24` 之内的包，被 `ip rule 8000: from all to 10.100.0.0/24 lookup main` 截留在 `main` 表直接走 `et0`（避免虚拟网内部互访掉进 `Meta`）。
    - 目的地址在外网的包，命中 Mihomo 的 `ip rule 9002 → table 2022`，下一跳指向 `Meta` TUN 网卡。
@@ -110,7 +110,7 @@ flowchart LR
 4. **Mihomo 接管与回程**：Mihomo 从 `Meta` 读出包按规则分流发出；回包写回 `Meta` 后，内核根据目的 IP `10.100.0.20` 查路由表返回 `et0`。
 
 **路径 B 的三个固有坑点**：
-- **必须处于同一个 `/24` 网段**：如果手机填了 `10.200.0.20/24` 而 Mint `et0` 是 `10.100.0.2/24`，回包找不到 `et0` 路由而被错送进 `Meta` 黑洞，表现为「显示已连接但完全无网」。
+- **必须处于同一个 `/24` 网段**：如果客户端填了 `10.200.0.20/24` 而 Mint `et0` 是 `10.100.0.2/24`，回包找不到 `et0` 路由而被错送进 `Meta` 黑洞，表现为「显示已连接但完全无网」。
 - **必须手工添加自定义路由 `0.0.0.0/0`**：仅填出口节点地址时，官方 EasyTier App 默认不会下发全网默认路由。
 - **容易受 5G DNS 污染与 `:853` 探测影响**：官方 App 不带 `mapdns` 远程域名还原，仍需客户端自行使用浏览器 DoH 并关闭系统「私人 DNS」。
 
@@ -146,23 +146,23 @@ flowchart LR
 
 ---
 
-## 3. 全网各机器 EasyTier 参数总对照表
+## 3. EasyTier 角色与示例参数
 
-| 机器角色 | `hostname` | `ipv4` | `listeners` | `peers` | `proxy_network` | `enable_exit_node` | `proxy_forward_by_system` | `no_tun` | `machine_id` | 防火墙入站要求 |
+| 网络角色 | `hostname` | `ipv4` | `listeners` | `peers` | `proxy_network` | `enable_exit_node` | `proxy_forward_by_system` | `no_tun` | `machine_id` | 防火墙入站要求 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | **公网中转 VPS** | `relay-node` | `10.100.0.1/24` | `tcp/udp :11010` | 无（入口节点） | 无 | `false` | `false` | `false` | 容器持久化 | 公网 **TCP/UDP `11010`** |
-| **家中 Mint 网关** | `mint` | `10.100.0.2/24` | `tcp/udp :11010`, `wg/ws :11011`, `wss :11012` | `tcp/udp://relay.example.com:11010` | `192.168.31.0/24` | **`true`** | **`true`** | `false` (`et0`) | 系统固有 | 内网/组网 `7897`、`8080`、`53` |
-| **PC / 笔记本** | `my-pc` | `10.100.0.11/24` | `tcp/udp :11010`（可选） | `tcp/udp://relay.example.com:11010` | 无 | `false` | `false` | `false` (`et0`) | 系统固有 | 无需公网端口 |
-| **外出 Android 平板** | `tablet` | `10.100.0.14/24` | 无（纯客户端） | 在家 `192.168.31.60:11010`；在外 `relay.example.com:11010` | 无 | `false` | `false` | `true` (`--no-tun`) | App 持久化 UUID | 无需公网端口 |
-| **外出 Android 手机** | `phone` | `10.100.0.20/24` | 无（纯客户端） | 在家 `192.168.31.60:11010`；在外 `relay.example.com:11010` | 无 | `false` | `false` | `true` (`--no-tun`) | App 持久化 UUID | 无需公网端口 |
+| **内网网关** | `mint` | `10.100.0.2/24` | `tcp/udp :11010`, `wg/ws :11011`, `wss :11012` | `tcp/udp://relay.example.com:11010` | `192.168.31.0/24` | **`true`** | **`true`** | `false` (`et0`) | 系统固有 | 内网/组网 `7897`、`8080`、`53` |
+| **桌面客户端** | `desktop-client` | `10.100.0.11/24` | `tcp/udp :11010`（可选） | `tcp/udp://relay.example.com:11010` | 无 | `false` | `false` | `false` (`et0`) | 系统固有 | 无需公网端口 |
+| **Android 客户端 A** | `client-a` | `10.100.0.14/24` | 无（纯客户端） | 在家 `192.168.31.60:11010`；在外 `relay.example.com:11010` | 无 | `false` | `false` | `true` (`--no-tun`) | App 持久化 UUID | 无需公网端口 |
+| **Android 客户端 B** | `client-b` | `10.100.0.20/24` | 无（纯客户端） | 在家 `192.168.31.60:11010`；在外 `relay.example.com:11010` | 无 | `false` | `false` | `true` (`--no-tun`) | App 持久化 UUID | 无需公网端口 |
 
 仓库 `easytier/` 目录下配套模板：
 - [`easytier/relay.docker-compose.yml.example`](../easytier/relay.docker-compose.yml.example)：公网中转 VPS Docker Compose
 - [`easytier/easytier@.service.example`](../easytier/easytier@.service.example)：Linux 节点 systemd 服务
-- [`easytier/default.conf.example`](../easytier/default.conf.example)：Linux Mint 网关配置文件
+- [`easytier/default.conf.example`](../easytier/default.conf.example)：Linux 网关配置文件
 - [`easytier/easytier-nat.nft`](../easytier/easytier-nat.nft)：Mint `et0 → wlo1` 持久化 SNAT 规则
 - [`easytier/easytier-nat.service-dropin.conf`](../easytier/easytier-nat.service-dropin.conf)：Mint EasyTier systemd drop-in
-- [`easytier/desktop.conf.example`](../easytier/desktop.conf.example)：PC / 笔记本客户端配置文件
+- [`easytier/desktop.conf.example`](../easytier/desktop.conf.example)：桌面客户端客户端配置文件
 
 ---
 
@@ -181,7 +181,7 @@ flowchart LR
 
 ---
 
-## 5. 家中 Linux Mint 网关完整配置详解
+## 5. 内网网关 网关完整配置详解
 
 Mint 是整套回家体系的核心枢纽，一共由 **5 层配置**协同工作：
 
@@ -208,7 +208,7 @@ systemctl enable --now easytier@default
 | `dhcp = false` | `false` | 网关 IP 必须固定为 `10.100.0.2/24`，否则外出客户端的端口转发目标会失效 |
 | `ipv4 = "10.100.0.2/24"` | `10.100.0.2/24` | 与全网其他设备处于同一 `/24` 网段且不冲突 |
 | `[[peer]]` | `tcp://...` 和 `udp://...` | 同时配置 TCP 与 UDP，防止外部网络屏蔽 UDP 时无法连上中转 |
-| `[[proxy_network]] cidr` | `"192.168.31.0/24"` | 向组网广播家庭局域网路由，使外出设备可直接访问家中其他主机 |
+| `[[proxy_network]] cidr` | `"192.168.31.0/24"` | 向组网广播家庭局域网路由，使外出设备可直接访问内网其他主机 |
 | `enable_exit_node = true` | `true` | 允许路径 B（官方 App 出口节点）经 Mint 转发公网流量 |
 | `proxy_forward_by_system = true` | `true` | 让子网代理流量进入 Linux 内核网络栈（从而能命中 `nftables` SNAT 与 `MGW_LAN`） |
 | `dev_name = "et0"` | `"et0"` | 固定接口名，避免升级重启后网卡名变化导致防火墙失配 |
@@ -277,7 +277,7 @@ curl -sS -m 5 -x http://10.100.0.2:7897 -o /dev/null -w "docker=%{http_code}\n" 
 
 ---
 
-## 6. 外出 Android 手机配置详解
+## 6. Android 远程客户端配置
 
 ### 6.1 方案 A（推荐）：独立客户端 `home-agent v1.0.2`
 
@@ -290,14 +290,14 @@ adb install -r home-agent-v1.0.2-arm64.apk
 
 打开 App → 点击 **配置** → 展开 **高级网络参数 ▸**，对照 Mint `/opt/easytier/config/default.conf` 逐项填写：
 
-| 配置字段 | 手机填入值（示例） | 对应服务端位置 | 填错的后果 |
+| 配置字段 | 客户端填入值（示例） | 对应服务端位置 | 填错的后果 |
 |---|---|---|---|
 | **运行模式** | `整机透明 VPN` | — | 若误选「仅本地代理」，其他 App 不会自动走代理 |
 | **EasyTier 网络名** | `my-home-mesh` | `default.conf` → `network_name` | 无法发现任何组网节点 |
 | **EasyTier 网络密钥** | （首次必填） | `default.conf` → `network_secret` | 节点列表为空，认证失败 |
 | **初始节点 (peers)** | `tcp://relay.example.com:11010,udp://relay.example.com:11010` | 中转服务器公网域名/IP | 在外无法建立信令与中转连接 |
 | **本机虚拟 IPv4** | `10.100.0.20/24` | 需与 Mint `ipv4` 同 `/24` 且唯一 | 不同网段导致「运行中但无网」；重复导致多设备互踢 |
-| **设备主机名** | `phone` | 节点列表展示名 | 仅影响显示（建议写清机型如 `k70pro`） |
+| **设备主机名** | `client-b` | 节点列表展示名 | 仅影响显示（建议使用与个人身份无关的角色名） |
 | **Mint 局域网 IP** | `192.168.31.60` | Mint `wlo1` 固定地址 | 在家 Wi-Fi 无法识别「在家局域网」优先直连 |
 | **Mint EasyTier IP** | `10.100.0.2` | `default.conf` → `ipv4` | 端口转发目标错位，代理连不通 |
 | **端口（Mihomo / PAC / SOCKS5）** | `7897` / `8080` / `10808` | Mihomo `mixed-port` / PAC | 与 Mint 监听端口不匹配导致代理失败 |
@@ -307,7 +307,7 @@ adb install -r home-agent-v1.0.2-arm64.apk
 2. 点 **保存配置**（若网关运行中会自动重启）→ 点 **一键启动** → 授权系统 VPN 弹窗。
 3. 观察主界面：
    - 右上角徽标在 5G 下显示 `在外模式`，在家主 Wi-Fi 下显示 `在家局域网`；
-   - `实时组网节点` 应能看到 `phone`（`本机`）、`relay-node` 与 `mint`（显示 `P2P xxms` 或 `中转 xxms`）；
+   - `实时组网节点` 应能看到 `client-b`（`本机`）、`relay-node` 与 `mint`（显示 `P2P xxms` 或 `中转 xxms`）；
    - `隧道与流量` 上下行字节随上网实时递增；
    - 用 5G 分别打开国内与海外网站验证正常，并在 Mint `journalctl -u mihomo` 中确认看到来源为 `10.100.0.20` 的分流日志。
 
@@ -328,15 +328,14 @@ adb install -r home-agent-v1.0.2-arm64.apk
 
 ---
 
-## 7. 外出 Android 平板（多设备共存）与 PC 配置
+## 7. 多客户端共存与桌面端配置
 
-### 7.1 外出 Android 平板（含与手机同时在线）
+### 7.1 多个 Android 客户端同时接入
 
-- **IP 与身份隔离**：手机用 `10.100.0.20/24`（`phone`），平板用 **`10.100.0.14/24`**（`tablet`）。`home-agent v1.0.1+` 与 `u39-changeOS v11.2.1+` 均会自动持久化唯一 `--machine-id <UUID>`，两台设备可在 5G / 不同外网下同时稳定在线并共同出现在 Mint 的 `easytier-cli peer` 列表中。
-- **避免同机双开**：若平板使用 `u39-changeOS` 内嵌回家网关，请勿同时安装运行独立版 `home-agent`，以免抢占 Android 唯一 `VpnService` 槽位与 `:7897` / `:8080` / `:10808` 端口。
-- **与 `u39-changeOS` 生态联动**：平板在外模式启动回家网关后，内置运维助手「小 A」自动经 `127.0.0.1:7897`（EasyTier 虚拟 IP 端点直走 SOCKS5 `:10808`）访问家中 AI 服务或公网模型 API；远端 SSH 会话优先尝试 EasyTier SOCKS5 接入家中内网主机。
+- **地址与身份隔离**：为每个客户端分配同一虚拟网段内的独立地址，例如 `10.100.0.14/24` 和 `10.100.0.20/24`。`home-agent` 会持久化每台设备的 `--machine-id`。在网关的 `easytier-cli peer` 列表中确认两台客户端同时在线。
+- **避免同机双开**：一台 Android 设备只启用一个接管流量的 VPN 客户端，避免争用 `VpnService` 和本地监听端口。
 
-### 7.2 外出 PC / Mac（Home Agent Desktop `.dmg` / `.exe`，推荐）
+### 7.2 远程桌面客户端（Home Agent Desktop `.dmg` / `.exe`，推荐）
 
 从 [GitHub Releases](https://github.com/Mike666wq/LAN-agent/releases) 下载对应桌面安装包（详细原理与构建说明见 [`desktop/home-agent/README.md`](../desktop/home-agent/README.md)）：
 
@@ -362,13 +361,13 @@ adb install -r home-agent-v1.0.2-arm64.apk
 | 症状 | 根因原理 | 排查命令 | 修复方法 |
 |---|---|---|---|
 | **运行中但完全上不了网** | 客户端 `localVirtualIp` 与 Mint `gatewayEtIp` 不在同一 `/24` 网段，Mint 回包路由失败 | 在 App 查看虚拟 IP；Mint 跑 `easytier-cli -p 127.0.0.1:15888 peer` | 改成与 Mint 同一 `/24` 网段（`home-agent v1.0.1+` 保存时会自动弹窗警告） |
-| **手机和平板只能在线一台** | 两台设备 `ipv4` 重复，或缺少唯一 `--machine-id` 导致互踢 | Mint 跑 `easytier-cli -p 127.0.0.1:15888 peer` 观察条目是否闪烁替换 | 分配不同虚拟 IP（如 `.14` / `.20`），升级 `home-agent v1.0.1+` / `U39 v11.2.1+` |
+| **多个客户端只能在线一台** | 两台设备 `ipv4` 重复，或缺少唯一 `--machine-id` 导致互踢 | Mint 跑 `easytier-cli -p 127.0.0.1:15888 peer` 观察条目是否闪烁替换 | 分配不同虚拟 IP（如 `.14` / `.20`），使用支持独立设备标识的 `home-agent` 版本 |
 | **5G 下一直「正在发现节点…」** | 中转 `11010` 未放行、无 `/etc/resolv.conf` 导致域名未解析，或 Mint `easytier-core` 误走代理 | 在 App「日志」查看预解析 IP；VPS 跑 `ss -tulnp \| grep 11010`；Mint 查 `journalctl -u mihomo \| grep easytier` | 放行 TCP/UDP `11010`；确认 Mint 策略含 `PROCESS-NAME,easytier-core,DIRECT` |
 | **经 `:7897` 访问 Mint 本机 Docker 端口超时 / `502`** | Mihomo `interface-name: wlo1` + Docker `nat/OUTPUT` DNAT 导致包错发 `wlo1` | Mint 跑 `iptables -t nat -S OUTPUT` 看 `mihomo.service` 是否在 `DOCKER` 前 | 执行最新版 `/opt/mint-gateway/mint-gateway apply`；且用 `192.168.31.60` 或 `:10808` 访问宿主机 Docker 服务 |
-| **手机提示「无法连接私人 DNS 服务器」** | 系统私人 DNS（DoT `:853`）绕过 VPN 在 5G 裸网卡探测被阻断 | 检查 Android 系统设置 → 私人 DNS | 关闭系统私人 DNS，改用 `home-agent`「整机透明 VPN」 |
-| **在家 Wi-Fi 仍显示「在外模式」走中转** | 连在访客 Wi-Fi/异网段，或 Mint `:7897` 拒绝局域网访问 | 确认手机 IP 为 `192.168.31.x`；测 `curl -I http://192.168.31.60:7897` | 切回主 Wi-Fi，确认 Mihomo `allow-lan: true` 与防火墙放行 LAN `:7897` |
+| **Android 客户端提示「无法连接私人 DNS 服务器」** | 系统私人 DNS（DoT `:853`）绕过 VPN 在 5G 裸网卡探测被阻断 | 检查 Android 系统设置 → 私人 DNS | 关闭系统私人 DNS，改用 `home-agent`「整机透明 VPN」 |
+| **在家 Wi-Fi 仍显示「在外模式」走中转** | 连在访客 Wi-Fi/异网段，或 Mint `:7897` 拒绝局域网访问 | 确认客户端 IP 为 `192.168.31.x`；测 `curl -I http://192.168.31.60:7897` | 切回主 Wi-Fi，确认 Mihomo `allow-lan: true` 与防火墙放行 LAN `:7897` |
 | **Linux 4.4 旧内核启动即退报 `EPERM`** | 非 Root 进程调用 `SO_BINDTODEVICE("lo")` 被旧内核拒绝 | 查看 App「日志」最后一行错误 | 使用 `home-agent`（默认 `--bind-device false` + `--rpc-portal-whitelist 127.0.0.1,::1`） |
-| **Mint 日志每 5 秒出现 `:11010` 握手错误** | 旧版客户端（`v1.0.0`）在家探测直接 TCP connect `:11010` | Mint 查 `journalctl -u easytier@default -n 30` | 升级至 `home-agent v1.0.1+` / `U39 v11.2.1+`（已改为仅同网段探测 `:7897`） |
+| **Mint 日志每 5 秒出现 `:11010` 握手错误** | 旧版客户端（`v1.0.0`）在家探测直接 TCP connect `:11010` | Mint 查 `journalctl -u easytier@default -n 30` | 升级至 `home-agent v1.0.1+`（已改为仅同网段探测 `:7897`） |
 
 ---
 

@@ -1,38 +1,40 @@
 # LAN-agent
 
-**一台 Linux Mint 主机，同时提供家庭局域网 IPv4 透明旁路由、按域名分流 DNS、Mac / PC 显式代理（PAC / UU 远程）以及基于 EasyTier 的跨网零 DNS 污染回家透明网关。**
+**一台 Linux 网关主机，同时提供家庭局域网 IPv4 透明旁路由、按域名分流 DNS、桌面客户端显式代理（PAC / UU 远程）以及基于 EasyTier 的跨网零 DNS 污染回家透明网关。**
 
-主路由继续负责 DHCP、宽带拨号与默认 NAT。局域网设备可按需把网关和 DNS 指向 mint，Mac/PC 可走 PAC 或轻量 TUN，**在外出的 4G/5G 或外部 Wi-Fi 环境下，手机和平板还可通过 EasyTier + `home-agent` 加密回到家中 mint，直接复用全部规则、无污染远程 DoH 与家庭内网服务。**
+主路由继续负责 DHCP、宽带拨号与默认 NAT。局域网设备可按需把网关和 DNS 指向 mint，桌面客户端可走 PAC 或轻量 TUN，**在外出的 4G/5G 或外部 Wi-Fi 环境下，远程客户端还可通过 EasyTier + `home-agent` 加密接入内网网关，直接复用全部规则、无污染远程 DoH 与家庭内网服务。**
 
 ---
 
 ## 全局架构总览
 
+图中按网络角色区分设备。`mint` 是网关示例名，地址和节点名均为配置示例。内网转发设备负责端口映射，远程客户端通过映射访问网关。
+
 ```mermaid
 flowchart LR
     subgraph LAN["家庭局域网（192.168.31.0/24）"]
-        PhoneLAN["手机 · 电视<br/>（静态网关 .60）"]
-        Mac["Mac · PC<br/>（PAC / 轻量 TUN）"]
+        LanClient["内网设备<br/>（静态网关 .60）"]
+        Desktop["桌面客户端<br/>（PAC / 轻量 TUN）"]
     end
 
     subgraph Remote["外出网络（4G / 5G / 外部 Wi-Fi）"]
-        AwayApp["Android 手机 · 平板<br/>home-agent（mapdns + --no-tun）"]
-        AwayPC["macOS / Windows 笔记本<br/>Home Agent Desktop（TUN + Mint :53）"]
+        AwayApp["Android 客户端<br/>home-agent（mapdns + --no-tun）"]
+        RemoteDesktop["macOS / Windows 客户端<br/>Home Agent Desktop（TUN + Mint :53）"]
     end
 
     Relay["公网中转 VPS<br/>10.100.0.1/24<br/>TCP/UDP 11010"]
 
-    PhoneLAN -->|"wlo1 → 表 2022 → 守卫"| Meta["Linux Meta TUN"]
-    PhoneLAN -->|"DNS :53"| Local["dnsmasq :53 → :1053"]
-    Mac -->|"PAC :8080 / SOCKS5 :7897"| Port["混合端口 :7897"]
+    LanClient -->|"wlo1 → 表 2022 → 守卫"| Meta["Linux Meta TUN"]
+    LanClient -->|"DNS :53"| Local["dnsmasq :53 → :1053"]
+    Desktop -->|"PAC :8080 / SOCKS5 :7897"| Port["混合端口 :7897"]
 
     AwayApp -->|"P2P 优先 / 中转"| ET["EasyTier et0<br/>10.100.0.2/24"]
-    AwayPC -->|"P2P 优先 / 中转"| ET
+    RemoteDesktop -->|"P2P 优先 / 中转"| ET
     AwayApp -. "信令 / 兜底" .-> Relay
     Relay -.-> ET
     ET -->|"port-forward :7897"| Port
     ET -->|"et0 ↔ Meta"| Meta
-    ET -->|"mint_easytier_nat SNAT"| PhoneLAN
+    ET -->|"mint_easytier_nat SNAT"| LanClient
 
     Meta --> Rules["mihomo 规则引擎<br/>533 条规则 · 20 策略组"]
     Port --> Rules
@@ -47,9 +49,9 @@ flowchart LR
 | 接入场景 | 客户端入口 | 核心机制 | 文档 |
 |---|---|---|---|
 | **家庭透明旁路由** | 网关与 DNS 设为 `192.168.31.60` | 策略路由表 `2022` → `mint_gateway` 守卫 → `MGW_LAN` → `Meta` TUN | [架构](docs/architecture.md) · [运维](docs/operations.md) |
-| **Mac / PC 显式代理** | PAC `http://192.168.31.60:8080/proxy.pac` 或 `7897` | `pac-proxy` 分发规则，可选 `pac-guard` 每 60s 守护 | [运维](docs/operations.md) |
-| **Mac 外出 UU 远程** | `macos/mint-UU-mac.yaml` | 经家中 Mac mini 将 `:7897` 与 DNS 映射回本机回环 | [UU 远程](docs/uu-remote.md) |
-| **外出手机 / 平板 / 电脑回家** | `home-agent`（APK / DMG / EXE 见 Releases）或官方 EasyTier | Android `VpnService + mapdns`；桌面端原生 TUN + Mint `:53`（防泄漏 NRPT） | [EasyTier 手册](docs/easytier-home-gateway.md) · [桌面端](desktop/home-agent/README.md) |
+| **桌面客户端显式代理** | PAC `http://192.168.31.60:8080/proxy.pac` 或 `7897` | `pac-proxy` 分发规则，可选 `pac-guard` 每 60s 守护 | [运维](docs/operations.md) |
+| **UU 远程接入（macOS）** | `macos/mint-UU-mac.yaml` | 经内网转发设备 将 `:7897` 与 DNS 映射回本机回环 | [UU 远程](docs/uu-remote.md) |
+| **远程客户端接入内网** | `home-agent`（APK / DMG / EXE 见 Releases）或官方 EasyTier | Android `VpnService + mapdns`；桌面端原生 TUN + Mint `:53`（防泄漏 NRPT） | [EasyTier 手册](docs/easytier-home-gateway.md) · [桌面端](desktop/home-agent/README.md) |
 
 ---
 
@@ -64,7 +66,7 @@ flowchart LR
    - **局域网互通**：`[[proxy_network]] 192.168.31.0/24` + `proxy_forward_by_system = true` + `mint_easytier_nat`（`et0 → wlo1 masquerade`），免改主路由静态路由；
    - **宿主机 Docker 端口修复**：因 Mihomo 绑定 `interface-name: wlo1`，直接访问宿主机 Docker 映射端口会被 Docker `nat/OUTPUT` DNAT 后错发 `wlo1` 导致 `502` / 超时；`mint-gateway` 在 `nat/OUTPUT` 顶部插入 `system.slice/mihomo.service` + `LOCAL RETURN` 绕过规则，直走 `docker-proxy` 彻底修复。
 4. **Android 端零 DNS 污染（`home-agent`）**  
-   Android 系统「私人 DNS（DoT `:853`）」在 5G 下经常绕过 VPN 探测失败。`home-agent` 采用 **Android `VpnService` + `hev-socks5-tunnel`（内置 `mapdns`）+ EasyTier 2.6.4 `--no-tun`**：域名查询在手机本地映射为 `198.19.64.0/18` 假 IP，连结时还原为真实域名通过 SOCKS5 原样交给家中 Mint Mihomo 远程解析；同时自动用 Java `InetAddress` 预解析中转与 STUN（避开 Android 无 `/etc/resolv.conf`）、关闭 `SO_BINDTODEVICE` 兼容 Linux 4.4、持久化每设备唯一 `--machine-id` 防多设备互踢，并在保存配置时校验 `/24` 网段与自动重启。完整逐跳追踪见 [EasyTier 回家透明网关](docs/easytier-home-gateway.md)。
+   Android 系统「私人 DNS（DoT `:853`）」在 5G 下经常绕过 VPN 探测失败。`home-agent` 采用 **Android `VpnService` + `hev-socks5-tunnel`（内置 `mapdns`）+ EasyTier 2.6.4 `--no-tun`**：域名查询在客户端本地映射为 `198.19.64.0/18` 假 IP，连结时还原为真实域名通过 SOCKS5 原样交给内网网关的 Mihomo 远程解析；同时自动用 Java `InetAddress` 预解析中转与 STUN（避开 Android 无 `/etc/resolv.conf`）、关闭 `SO_BINDTODEVICE` 兼容 Linux 4.4、持久化每设备唯一 `--machine-id` 防多设备互踢，并在保存配置时校验 `/24` 网段与自动重启。完整逐跳追踪见 [EasyTier 回家透明网关](docs/easytier-home-gateway.md)。
 
 5. **订阅更新与失败恢复**
 
@@ -77,11 +79,11 @@ flowchart LR
 | 你要做的事 | 先读 |
 |---|---|
 | 跟踪 TCP、UDP、DNS 穿过 mint（含 TUN、Docker、守卫与 EasyTier 交汇点） | [架构分析与真实验收](docs/architecture.md) |
-| 彻底搞懂 EasyTier 回家原理、全网 5 类机器参数表、Mint 配置与手机/平板配置 | [EasyTier 回家透明网关](docs/easytier-home-gateway.md) · [`easytier/` 模板](easytier/) · [`home-agent` 源码](android/home-agent/README.md) |
+| 彻底搞懂 EasyTier 回家原理、网关、中转节点与客户端配置 | [EasyTier 回家透明网关](docs/easytier-home-gateway.md) · [`easytier/` 模板](easytier/) · [`home-agent` 源码](android/home-agent/README.md) |
 | 看懂策略组、Google 例外、节点回退与 DNS 出口 | [策略设计与现网对照](docs/policy.md) |
 | 在全新 Linux 主机安装、升级、管理面板或恢复备份 | [服务端部署](docs/deployment.md) |
-| 启用透明网关、接入局域网终端、管理 Mac PAC 守护或排查断网 | [运行维护](docs/operations.md) |
-| 在外用 Mac 经 UU 远程接入家里的 mint | [两条 TCP 映射与验收](docs/uu-remote.md) · [Clash Verge 配置](macos/mint-UU-mac.yaml) |
+| 启用透明网关、接入局域网终端、管理 macOS PAC 守护或排查断网 | [运行维护](docs/operations.md) |
+| 通过 UU 远程接入内网网关 | [两条 TCP 映射与验收](docs/uu-remote.md) · [Clash Verge 配置](macos/mint-UU-mac.yaml) |
 | 校园网认证页被拒绝或与 Docker 网桥冲突 | [按需启用认证通道](docs/campus-portal.md) |
 | 检查信任边界与提交隐私 | [安全说明](SECURITY.md) |
 
@@ -105,14 +107,14 @@ flowchart LR
 ├── easytier/                   # 多机 EasyTier 脱敏配置模板与持久化 SNAT
 │   ├── relay.docker-compose.yml.example
 │   ├── easytier@.service.example
-│   ├── default.conf.example    # Linux Mint 网关配置
-│   ├── desktop.conf.example    # Windows / macOS / Linux PC 配置
+│   ├── default.conf.example    # Linux 网关配置
+│   ├── desktop.conf.example    # Windows / macOS / Linux 客户端配置
 │   ├── easytier-nat.nft
 │   └── easytier-nat.service-dropin.conf
 ├── android/home-agent/         # 独立免 Root Android ARM64 客户端（APK 见 Releases）
 ├── desktop/home-agent/         # 跨平台桌面端（Tauri v2，macOS .dmg / Windows .exe 见 Releases）
 ├── .github/workflows/          # 多平台统一构建与发布 Release 工作流
-├── macos/                      # Mac PAC 守护脚本、LaunchAgent 与 UU 远程配置
+├── macos/                      # macOS PAC 守护脚本、LaunchAgent 与 UU 远程配置
 ├── docs/                       # 7 篇架构、策略、部署、运维与排障手册
 ├── tests/check.py              # 规则、客户端配置、EasyTier 资产和订阅发布回归校验
 ├── SECURITY.md                 # 安全与隐私发布规范
@@ -129,11 +131,11 @@ flowchart LR
 | 示例参数 | 所属网络 | 用途 |
 |---|---|---|
 | `192.168.31.1` | 家庭 LAN | 主路由、DHCP 与内网解析 |
-| `192.168.31.60` | 家庭 LAN | Linux Mint 固定地址（局域网网关、DNS 与代理） |
+| `192.168.31.60` | 家庭 LAN | 网关主机示例地址（局域网网关、DNS 与代理） |
 | `wlo1` / `Meta` / `et0` | Mint 接口 | 物理网卡 / Mihomo TUN / EasyTier 虚拟网卡 |
 | `7897` / `8080` / `53` | Mint 端口 | 混合代理 / PAC 与 YAML 分发 / 分流 DNS |
 | `127.0.0.1:9090` | Mint 回环 | Mihomo 控制面板 API（建议经 SSH 隧道访问） |
-| `10.100.0.0/24` | EasyTier 虚拟网 | 示例组网段（中转 `.1` / Mint `.2` / PC `.11` / 平板 `.14` / 手机 `.20`） |
+| `10.100.0.0/24` | EasyTier 虚拟网 | 示例组网段（中转 `.1` / Mint `.2` / 桌面客户端 `.11` / 移动客户端 A `.14` / 移动客户端 B `.20`） |
 | `11010` / `127.0.0.1:15888` | EasyTier 端口 | 节点信令与中转（TCP/UDP）/ 本机 `easytier-cli` RPC |
 | `198.19.0.2/30` / `198.19.64.0/18` | `home-agent` 本地 | Android `tun0` 地址与 `mapdns` 假 IP 池（`MTU 1360`） |
 
