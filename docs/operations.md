@@ -72,9 +72,15 @@ nft list table ip mint_gateway
 2. 需要更多应用和 UDP 时，将 `http://192.168.31.60:8080/client-upstream.yaml` 导入 Clash Verge，允许 TUN，关闭会替换模板 DNS 的覆写。Fake-IP 留在 Mac，LAN 和可选 EasyTier 两个 SOCKS5 地址从隧道路由排除。DNS 列表中的两个地址不保证严格主备顺序。SOCKS5 fallback 的探测与 DNS 查询是两件事。未验证组网路径时不要依赖它离家使用。
 3. macOS 客户端也可以只改网关与 DNS，关闭本地 TUN、PAC 和守护后再验证。多个入口并用时，应用可能先连 7897，不能据此判断透明链路。
 
+### 确认 PAC 在哪一步直连
+
+生产 PAC 对 17 个国内域名后缀及其子域返回 `DIRECT`，保留 STUN 例外。匹配仅在域名边界生效。管理入口单独精确匹配。公开 [PAC 模板](../server/templates/proxy.pac) 只包含基础本地例外，部署时按实际 DNS 与流量规则选择要增加的后缀。
+
+`DIRECT` 让应用跳过显式 HTTP 代理。默认路由仍指向网关时，连接仍可能进入透明代理。先实际执行 `FindProxyForURL`，再查看新连接的入口类型与出口。`curl --noproxy '*'` 和 `curl --proxy` 可用来比较两条路径，但这两个命令都不能证明应用已加载新版 PAC。
+
 ### 外网使用 UU 远程
 
-外出时可通过内网转发设备 将 mint 的混合代理和 DNS 映射到远程客户端的回环端口。选择 [UU 专用 TCP 配置](../macos/mint-UU-mac.yaml)，按 [接入与恢复指南](uu-remote.md) 先验证映射再启动 TUN。
+外出时可通过内网转发设备将 mint 的混合代理和 DNS 映射到远程客户端的回环端口。选择 [UU 专用 TCP 配置](../macos/mint-UU-mac.yaml)，按 [接入与恢复指南](uu-remote.md) 先验证映射再启动 TUN。
 
 ### 可选的 PAC 守护
 
@@ -124,6 +130,8 @@ ls -A /opt/mihomo-migrate/releases
 | 显式代理可用，透明无流量 | 看客户端网关、`ip neigh`、来源是否授权、表 2022、DOCKER-USER 跳转。比较请求前后 MGW_LAN 收发计数 |
 | 只有域名失败 | 分别 `dig @192.168.31.60 example.org` 与服务端 `dig @127.0.0.1 -p 1053 example.org`。前者失败查 INPUT 与 dnsmasq，后者失败查节点引导、DNS 分组和上游 |
 | 个别站点异常 | 对照首条规则、实际候选、DNS 键、已有长连接与账号限制。看见服务器出口 IPv6 不能推断本机走 IPv6 |
+| 视频能播放，评论或主页打不开 | 在同一客户端分别触发三项操作，按时间核对接口与 CDN 的协议、命中策略和收发字节。匿名接口可能返回 HTTP 200 和空数据，最终以登录后的实际内容为准 |
+| 媒体出口地区存疑 | 对照 API、图片、视频的新连接和媒体组当前节点。独立核对 STUN 与 WebRTC。排除已知上游停网时段，再比较恢复后的节点探测时间和实际出口 |
 | IP 转发被丢弃 | 先查目的网段是否被排除，再查 TUN 是否消失。守卫累计值包含正常排除流量，无法单独证明故障 |
 | 更新后没生效 | 查 `journalctl -u mihomo-update -u mihomo -n 50`，比较发布时间和实际 API，必要时按部署文档恢复上一整组文件 |
 
