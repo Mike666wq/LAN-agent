@@ -1,7 +1,7 @@
 [Unit]
 After=network-online.target
 Wants=network-online.target
-Description=Mihomo subscription update (fetch + regenerate + validate + reload)
+Description=Mihomo subscription publication with runtime validation and rollback
 
 [Service]
 UMask=0077

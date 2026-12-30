@@ -10,6 +10,8 @@ import tempfile
 
 import yaml
 
+from check_publication import check_publication
+
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / 'server'
 sys.path.insert(0, str(SERVER))
@@ -32,9 +34,9 @@ print('UU TCP profile OK')
 core = os.environ.get('MIHOMO_BIN')
 with tempfile.TemporaryDirectory(dir=ROOT) as directory:
     home = gen.HOME = Path(directory)
-    gateway.PROVIDERS = home / 'providers'
-    gateway.PROVIDERS.mkdir()
-    (gateway.PROVIDERS / 'subscription.yaml').write_bytes(node)
+    providers = home / 'providers'
+    providers.mkdir()
+    (providers / 'subscription.yaml').write_bytes(node)
     if core:
         for name in ['Country.mmdb', 'geoip.dat', 'geosite.dat']:
             source = Path(os.environ['MIHOMO_DATA']).resolve() / name
@@ -45,8 +47,8 @@ with tempfile.TemporaryDirectory(dir=ROOT) as directory:
         os.environ['LAN_PROFILE'] = mode
         if extra:
             for pool in ('regional', 'priority'):
-                (gateway.PROVIDERS / (pool + '.yaml')).write_bytes(node.replace(b'test-node', pool.encode()))
-        raw = gen.build(node, secrets.token_hex(32))
+                (providers / (pool + '.yaml')).write_bytes(node.replace(b'test-node', pool.encode()))
+        raw = gen.build(node, secrets.token_hex(32), gen.optional_providers() if mode == 'gateway' else ())
         cfg = yaml.safe_load(raw)
         cases = 'rule-tests.json'
         if mode == 'gateway':
@@ -111,7 +113,7 @@ with tempfile.TemporaryDirectory(dir=ROOT) as directory:
     for invalid in (b'proxies: []', b'proxies: [{name: bad}]'):
         try:
             gen.build(invalid, secrets.token_hex(32))
-        except ValueError:
+        except gen.UpdateError:
             continue
         raise AssertionError('accepted invalid provider')
 # Verify EasyTier home-gateway assets exist and mint-gateway compiles cleanly
@@ -126,4 +128,5 @@ for rel in ('easytier/default.conf.example', 'easytier/desktop.conf.example',
             'easytier/easytier-nat.service-dropin.conf', 'docs/easytier-home-gateway.md'):
     assert (ROOT / rel).is_file(), f'missing {rel}'
 print('EasyTier home gateway assets OK')
+check_publication(SERVER, core, os.environ.get('MIHOMO_DATA'))
 print('PASS', 'including core syntax' if core else 'without optional mihomo binary')

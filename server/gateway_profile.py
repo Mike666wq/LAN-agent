@@ -3,7 +3,6 @@ import json
 from pathlib import Path
 
 POLICY = Path(__file__).with_name('policy.json')
-PROVIDERS = Path('/etc/mihomo/providers')
 DOMESTIC = ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query']
 BOOTSTRAP = ['223.5.5.5', '119.29.29.29', '114.114.114.114']
 
@@ -35,13 +34,13 @@ def dns_policy(rules):
     return result
 
 
-def configure(cfg):
+def configure(cfg, optional_pools):
     rules = json.loads(POLICY.read_text(encoding='utf-8'))
     if not rules or rules[-1] != 'MATCH,日常上网':
         raise ValueError('Missing terminal rule')
     sources = {'primary': 'subscription.yaml'}
     for pool in ('regional', 'priority'):
-        if (PROVIDERS / (pool + '.yaml')).is_file():
+        if pool in optional_pools:
             sources[pool] = pool + '.yaml'
     cfg.pop('proxies', None)
     cfg['proxy-providers'] = {key: {'type': 'file', 'path': './providers/' + filename}

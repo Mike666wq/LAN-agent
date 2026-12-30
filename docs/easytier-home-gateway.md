@@ -224,7 +224,7 @@ systemctl enable --now easytier@default
 2. **排除虚拟网段**（[`server/gateway_profile.py`](../server/gateway_profile.py)）：
    `tun.route-exclude-address` 中必须包含 `"10.100.0.0/24"`，防止发往 `et0` 组网设备的包被 `Meta` TUN 截走。
 3. **混合代理与局域网许可**：确认 Mihomo 配置 `mixed-port: 7897` 且 `allow-lan: true`，确保 `10.100.0.2:7897` 可接受组网客户端请求。
-4. 按 [服务端部署](deployment.md) 完成校验与重启：`systemctl start mihomo-update.service && systemctl restart mihomo`。
+4. 执行 `systemctl start mihomo-update.service`，由更新单元完成候选校验、重启和运行验收。详见[服务端部署](deployment.md)。
 
 ### 5.3 第 3 层：`dnsmasq` 与 `client-dns.nft`
 

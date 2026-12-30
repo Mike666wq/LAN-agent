@@ -110,7 +110,7 @@ flowchart LR
 ├── .github/workflows/          # 多平台统一构建与发布 Release 工作流
 ├── macos/                      # Mac PAC 守护脚本、LaunchAgent 与 UU 远程配置
 ├── docs/                       # 7 篇架构、策略、部署、运维与排障手册
-├── tests/check.py              # 端到端静态回归校验（规则、DNS、UU 配置、EasyTier 资产）
+├── tests/check.py              # 规则、客户端配置、EasyTier 资产和订阅发布回归校验
 ├── SECURITY.md                 # 安全与隐私发布规范
 └── LICENSE                     # MIT License
 ```
@@ -139,7 +139,7 @@ flowchart LR
 
 ## 本地验证
 
-需要 Python 3.10+ 和 PyYAML（Android 单元测试另需 JDK 17 与 Android SDK API 34）。以下命令使用合成节点，不访问真实订阅，不修改网络服务：
+本地测试需要 Python 3.10+、PyYAML 和 OpenSSL。Android 单元测试另需 JDK 17 与 Android SDK API 34。发布测试使用临时目录、本地 HTTPS 和合成节点。可选的真实核心测试还需要 `dig`、空闲的 `127.0.0.1:1053` 及 Geo 数据目录。测试覆盖核心重启后加载的分组和 provider、本地 DNS 应答及故障回滚。运行测试时禁用 TUN，DNS 上游指向本地测试服务器。
 
 ```bash
 python3 -B tests/check.py
@@ -147,7 +147,7 @@ bash -n server/update.sh
 bash -n macos/pac-guard.sh
 # 运行 Android home-agent 纯 Java 单元测试
 (cd android/home-agent && ./build.sh --test)
-# 可选：使用本机核心及只读数据目录校验真实语法（Country.mmdb / geoip.dat / geosite.dat）
+# 可选：验证真实核心的语法、运行和回滚（Country.mmdb / geoip.dat / geosite.dat）
 MIHOMO_BIN=/usr/local/bin/mihomo MIHOMO_DATA=/etc/mihomo python3 -B tests/check.py
 ```
 

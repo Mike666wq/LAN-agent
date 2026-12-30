@@ -62,7 +62,11 @@ systemctl is-active mihomo mint-client-dns pac-proxy mihomo-update.timer
 systemctl list-timers mihomo-update.timer
 ~~~
 
-更新单元用 flock 防并发，下载失败时尝试 /etc/mihomo/providers/subscription.yaml，首次无缓存会退出。无效 YAML 或空节点会中止。生成器对服务端及客户端执行 mihomo -t，检查 PAC 基本标记和域名首条匹配用例，再逐文件原子替换并启动内核或发送 HUP。规则测试仅模拟 DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD 和 MATCH。每日主机时间 04:17 起随机延迟最多五分钟，错过会补跑。手动刷新执行 systemctl start mihomo-update.service。更换提供方时先将旧缓存移至私有备份目录，以免失败时沿用旧订阅。
+更新持有 `/etc/mihomo/.subscription-update.lock`，从下载到验收全程拒绝并发。HTTPS 下载失败时尝试 `/etc/mihomo/providers/subscription.yaml`，首次无缓存会退出。下载成功但内容无效、主节点列表为空或含重复名称时，本轮发布失败。候选文件先通过 `mihomo -t`、PAC 基本标记和域名首条匹配用例。规则测试覆盖 `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD` 和 `MATCH`。
+
+通过静态检查后，更新器保存上一组文件，逐个原子替换主订阅和内核配置，然后启动或重启 `mihomo.service`。重启会短暂中断连接，网关模式的 TUN 和 DNS 也会重新初始化。更新器要求 systemd 报告新的活动 InvocationID，使用本地控制器核对已加载的代理组及节点，网关模式另需从 `127.0.0.1:1053` 实际解析出 `example.org` 的 A 记录。通过后才替换对客户端公开的 PAC 和 YAML，并发布成功快照。启动、运行验收或文件发布失败时，更新器恢复上一组文件和原先的运行状态。两个客户端文件分别原子替换，发布期间的请求可能读取到不同批次的文件。
+
+每日主机时间 04:17 起随机延迟最多五分钟，错过会补跑。手动刷新执行 `systemctl start mihomo-update.service`。更换提供方时先将旧缓存移至私有备份目录，以免下载失败时沿用旧订阅。
 
 ~~~bash
 dig +short @127.0.0.1 -p 1053 example.org
@@ -83,16 +87,15 @@ nft list table inet mint_client_dns
 install -m 0644 server/{gateway_profile.py,policy.json,gateway-tests.json} /opt/mihomo-migrate/
 ~~~
 
-按策略所需在 /etc/mihomo/ 放入已核验的 GeoSite、GeoIP 数据，文件名区分大小写，按内核要求命名，例如 geosite.dat、geoip.dat、Country.mmdb。可选节点池由用户自行维护，分别放在 /etc/mihomo/providers/regional.yaml 和 /etc/mihomo/providers/priority.yaml，属主 root，权限 0600，均采用含 proxies 的 YAML。更新器只刷新主订阅。已有精简模式安装可执行下面的命令，首次直接启用则在首次写入 update.env 后、启动更新前添加同一行，并将第 3 节规则测试改用下方命令。
+按策略所需在 `/etc/mihomo/` 放入已核验的 GeoSite、GeoIP 数据，大小写应符合内核要求，例如 `geosite.dat`、`geoip.dat`、`Country.mmdb`。可选节点池由管理员维护，分别放在 `/etc/mihomo/providers/regional.yaml` 和 `/etc/mihomo/providers/priority.yaml`，属主 root，权限 0600。缺失或显式写为 `proxies: []` 的池按现有分组策略回退到主池。空文件、无效 YAML 或非法节点会中止发布。更新器只刷新主订阅。请在更新结束后再手动替换可选池。已有精简模式安装可执行下面的命令，首次直接启用则在首次写入 `update.env` 后、启动更新前添加同一行，并将第 3 节规则测试改用下方命令。
 
 ~~~bash
 grep -qxF 'LAN_PROFILE=gateway' /etc/mihomo/update.env || printf '%s\n' 'LAN_PROFILE=gateway' >> /etc/mihomo/update.env
 systemctl start mihomo-update.service
 python3 /opt/mihomo-migrate/test-rules.py --cases /opt/mihomo-migrate/gateway-tests.json
-systemctl restart mihomo
 ~~~
 
-校验使用 /etc/mihomo/validate-随机串/ 作为 mihomo -t -d 工作目录，先写候选 providers/subscription.yaml，再链接可选节点池及已有地理数据，结束自动清理。检查 TUN、路由和 DNS 后再接入客户端。切回精简模式时先撤销依赖 TUN 的网关转发，再从 update.env 删除 LAN_PROFILE 行、重跑更新并重启内核。版本回退时确保模式、可选池与策略匹配，跨模式推荐完整备份恢复。
+校验使用 `/etc/mihomo/validate-随机串/` 作为 `mihomo -t -d` 的工作目录，其中包含候选主订阅、参与分组的可选池副本和已有地理数据的链接。检查 TUN、路由和 DNS 后再接入客户端。切回精简模式时先撤销依赖 TUN 的网关转发，再从 `update.env` 删除 `LAN_PROFILE` 行并重跑更新。版本回退时确保模式、可选池与策略匹配，跨模式推荐完整备份恢复。
 
 ## 4. 可选面板
 
@@ -103,7 +106,6 @@ test -f /root/dashboard/index.html
 install -d -m 0700 /etc/mihomo/ui
 cp -a /root/dashboard/. /etc/mihomo/ui/
 systemctl start mihomo-update.service
-systemctl restart mihomo
 curl -fsS http://127.0.0.1:9090/ui/ -o /dev/null
 ~~~
 
@@ -131,11 +133,13 @@ tar -tzf "$backup" >/dev/null
 
 ~~~bash
 systemctl start mihomo-update.service
-systemctl restart mihomo mint-client-dns pac-proxy
+systemctl restart mint-client-dns pac-proxy
 systemctl start mihomo-update.timer
 ~~~
 
-单次发布异常时暂停定时器，确认更新已结束。生成器在 /opt/mihomo-migrate/releases 保留最近五个带 complete 标记的版本。该标记仅表示文件已写完，HUP 和运行健康需要另行验证。选择已验证的目录，确认密钥仍与 update.env 一致。跨文件写入中断时也可用此方法恢复整组文件。
+单次发布异常时暂停定时器，确认更新已结束。生成器在 `/opt/mihomo-migrate/releases` 保留最近五个带 `complete` 标记的版本。新版快照经过运行验收，升级前留下的同名标记仅表明文件已写完。恢复前选择已验证的快照，确认密钥仍与 `update.env` 一致。
+
+若日志报告 `Unresolved publication` 或 `Rollback incomplete`，后续更新会因发现 `.rollback-*` 目录而拒绝发布。强制终止、断电或回滚失败都可能触发此保护。目录根部保存原文件，首次发布前不存在的文件没有备份，`release/` 子目录可能存有候选快照。需先从已验证快照或完整备份恢复整组文件与服务，并重复第 3 节的连通性检查。确认恢复后，将 `.rollback-*` 目录移到 root 私有备份位置，再启动定时器。
 
 ~~~bash
 systemctl stop mihomo-update.timer

@@ -1,12 +1,5 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-cd /opt/mihomo-migrate
-exec 9>/run/mihomo-update.lock
-flock -n 9
-/usr/bin/python3 gen-config.py
-if systemctl is-active --quiet mihomo.service; then
-    systemctl reload mihomo.service
-else
-    systemctl start mihomo.service
-fi
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+exec "${PYTHON:-/usr/bin/python3}" -B gen-config.py

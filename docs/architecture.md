@@ -93,11 +93,11 @@ TUN 消失而守卫仍在时，普通 LAN 流量即使重新选到主路由也�
 
 ## 控制与发布路径
 
-`mihomo-update.timer → mihomo-update.service → update.sh → gen-config.py`。生成器读取本地 File provider 和规则源，组合各策略组、规则、DNS、PAC 与客户端模板，校验后写快照、替换正式文件并交由更新流程重载。运行中的 API、磁盘配置和客户端缓存必须分别核对。
+`mihomo-update.timer → mihomo-update.service → update.sh → gen-config.py`。公开版在锁内生成并校验候选配置，重启内核后核对控制器加载的分组、节点及网关 DNS 应答，再发布 PAC、客户端 YAML 和成功快照。失败时恢复上一组文件，若留下未处理的回滚目录则暂停后续发布。详见[服务端部署](deployment.md)。
 
-- 生产有三个 File provider。主订阅由更新程序拉取并写入本地文件，避免核心直接拉取失败造成空组。生产 update.sh 会先刷新第二个池，检查 proxies 非空后再替换，失败沿用缓存。第三个池单独维护。第二个池可能已更新但后续配置生成失败。脚本在 reload 后输出的日志也不能替代实际健康检查。公开生成器只刷新主订阅。
-- 生产生成器将配置、客户端 YAML、PAC、测试用例及 `manifest.json` 留在 `/opt/mihomo-migrate/releases/`，保留最近 5 版。`os.replace` 保证单个文件替换，多文件更新和重载之间仍有窗口。备份还需覆盖 provider 和生成器输入。不要发布版本目录。
-- `store-selected` 已启用，重载后检查手动选择与当前候选。`/etc/mihomo/config.yaml` 是产物。直接编辑会被下次发布覆盖。旧 GUI、历史规则目录和新服务不能同时作为写入源。
+- 生产有三个 File provider。更新程序将两个远程 provider 与候选配置一同暂存校验，第三个 provider 单独维护。远端拉取失败或响应无效时按缓存策略处理。若媒体订阅只返回额度耗尽提示，仍需确认备用池有可用节点，才允许发布该候选。
+- 生产快照包含两个远程 provider、主配置、客户端 YAML、PAC、规则用例和校验清单。更新加锁，逐个原子替换文件，重载后核对 provider、规则目标和 DNS，再确认提交。发布或验收中断时可使用持久记录恢复发布前的文件集。多个目标文件之间仍有切换窗口，硬断电恢复尚未实测。运行快照含私有配置，只存放在生产私有目录。
+- `store-selected` 已启用，应用配置后需核对手动选择与当前候选。`/etc/mihomo/config.yaml` 是生成产物，直接编辑会被下次发布覆盖。将更新入口作为正式配置的唯一写入方。
 
 ## 真实验收及未覆盖场景
 
