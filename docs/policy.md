@@ -4,11 +4,13 @@
 
 ## 同一设计的两个版本
 
+生产数据取自 2026 年 12 月 30 日的 mint 配置。公开列对应仓库的 `LAN_PROFILE=gateway`，使用示例节点池。下文分别说明两者的选路和更新行为。
+
 | 对比项 | mint 生产快照 | 公开 `LAN_PROFILE=gateway` |
 |---|---|---|
 | 输入 | 本机自定义规则、私有例外、清洗后的订阅规则 | 取自自定义规则的公开部分，补 localhost、lan 和末尾兜底。订阅只提供节点 |
-| 规模 | 986 条流量规则、947 条 DNS 策略 | 533 条流量规则、539 条 DNS 策略 |
-| 分组 | 20 组，三份 File provider 及节点名称过滤 | 20 组，单源可启动，另两份文件可选，不预设供应商命名 |
+| 规模 | 1,008 条流量规则、965 条 DNS 策略 | 533 条流量规则、539 条 DNS 策略 |
+| 分组 | 25 组，三份 File provider 及节点名称过滤 | 20 组，单源可启动，另两份文件可选，不预设供应商命名 |
 | 入口 | 控制器与 PAC 使用通配监听 | 控制器仅回环，PAC 绑定 LAN 地址，混合端口设置来源白名单 |
 | 栈 | 服务端 Mips，Mac gVisor | 两端均用 system。实际内核兼容性须单测 |
 | 发布 | 生产生成器、manifest、私有检查和回退信息 | 便携生成器、complete 标记、五版缓存。不要混用回退命令 |
@@ -34,24 +36,23 @@
 
 公开模板优先 regional，其次 priority，缺少 regional 时使用 primary。请为这些池选择支持 UDP 且通过实际 STUN 验证的节点。HTTPS 健康检查只能验证基础连通性。可分别用国内 STUN、Google 19302 和 Nextcloud 443 核对浏览器返回的公网候选与内核匹配记录。无响应不能用来证明隐私保护生效。
 
-## 生产快照的 20 组分别负责什么
+## 生产快照的 25 组分别负责什么
 
-| 组名 | 生产策略与取舍 |
+| 分组 | 生产选路 |
 |---|---|
-| 手动选择、自动选择 | select 允许指定候选，自动组按探测速率选点。手动选择只影响引用该组的连接 |
-| 日常上网、媒体流 | 日常池偏日本和新加坡，媒体池偏香港。网站服务地区和速度需要分别验证 |
-| 首尔拉取、镜像拉取-兜底、镜像拉取 | 镜像拉取按顺序优先首尔，故障时尝试兜底池，避免批量下载挤占日常出口 |
-| AI-Google-Seoul、AI-Gemini-JP、AI-Gemini-AWS | 三个底层候选池，各自顺序回退 |
-| Antigravity | Seoul → JP → AWS。优先保持开发工具稳定 |
-| WebRTC | 经 STUN 实测筛选的日本 AWS 优先，首尔备用 |
-| Gemini-Session | 生产固定首尔云服务器，仅在首尔健康检查失败时回退日本 AWS；按域名匹配，桌面端、浏览器和移动端访问这些域名时共用策略 |
-| AI-Gemini | JP → AWS → Seoul。与 Antigravity 共享底层池，优先级不同 |
-| AI-GPT、AI-Claude | 独立探测，生产分别挑选日本和美国候选 |
-| AI-Global、AI-Coding、AI-Media、AI-Research | 分开维护通用 AI、编程、生成媒体和研究类出口，AI-Media 与普通媒体流是两个组 |
+| 手动选择、自动选择 | 手动组可指定主订阅候选，自动组按延迟选点。只影响引用这些组的连接 |
+| 日常上网及其主池 | GitHub、日常访问和一般系统镜像走主订阅的日本 BGP 或新加坡节点，首尔备用 |
+| 媒体流 | 按订阅顺序优先使用媒体订阅的香港、日本合格节点，再尝试主订阅的港日节点。媒体订阅耗尽时，主订阅承担流量 |
+| 首尔拉取、镜像拉取-兜底、镜像拉取 | Docker 等容器镜像优先走主订阅的日本 BGP 或新加坡专线。虽然主池名称带“兜底”，实际顺序是该池在前、首尔在后 |
+| AI-Gemini-JP、AI-Google-Seoul | 日本池按订阅顺序使用 BGP 01、04、05，首尔池使用自建节点 |
+| Gemini-Session、AI-Gemini、Antigravity | 三组均按日本池 → 首尔池回退。会话组覆盖桌面端、浏览器和移动端的同一组目标域名，流量与 DoH 共用策略 |
+| WebRTC | 海外 STUN 使用已验证 UDP 的首尔节点。网站可能同时看到日本 HTTPS 出口和首尔 STUN 出口 |
+| AI-Claude | 美国节点池内测速切换 |
+| AI-GPT、AI-Global、AI-Coding、AI-Media、AI-Research 及各自的主池 | 五个入口各有一个主订阅测速子组，首尔备用。GPT 和通用 AI 使用日本 BGP，编程、生成媒体和研究按用途选择日本或新加坡线路 |
 
-生产自动测速组间隔 300 秒，容差 50 毫秒。fallback 重视候选顺序，url-test 重视探测延迟。lazy 会影响空闲时的检查节奏。可用性探测即使成功，也无法排除登录风控、验证码或服务商地区限制。
+生产日常、媒体和镜像组每 180 秒检查一次。Gemini 会话和两个底层池每 60 秒检查一次，Gemini API、Antigravity 和其他 AI 入口为 300 秒。`fallback` 按健康候选顺序选择，`url-test` 按探测延迟选择，测速容差为 50 毫秒。健康检查只说明探测目标可达，登录、地区限制和长连接恢复需要单独验证。
 
-公开版 `primary` 指向 `subscription.yaml`，`regional` 供日常、媒体、镜像兜底及 AWS 组，`priority` 供首尔相关组。可选池文件缺失时对应组复用 primary。三个名称都可能指向相同的出口，组名不保证地理位置。需要地区隔离时，在 `gateway_profile.py` 的 `group()` 内按组名配置 filter 或单独指定 provider，确认匹配非空且不含套餐提示节点。公开版会话组每 300 秒探测 Connector 根路径，接受 404 或 200。其余组沿用 204 探测。
+公开版 `primary` 指向 `subscription.yaml`，`regional` 供日常、媒体、镜像兜底及 AWS 组，`priority` 供首尔相关组。公开版镜像组优先 `首尔拉取`，再尝试 `镜像拉取-兜底`。可选池文件缺失或显式设置为 `proxies: []` 时，对应组复用 primary。三个名称都可能指向相同的出口，组名不保证地理位置。需要地区隔离时，在 `gateway_profile.py` 的 `group()` 内按组名配置 filter 或单独指定 provider，确认匹配非空且不含套餐提示节点。公开版会话组每 300 秒探测 Connector 根路径，接受 404 或 200。其余组沿用 204 探测。
 
 可选的空闲恢复检查需要 Linux、systemd 和支持 HTTP/2 的 python3-pycurl。将 `server/gemini-session-check.py` 安装至 `/usr/local/libexec/`，将 `server/systemd/gemini-session-check.{service,timer}` 安装至 `/etc/systemd/system/`。运行 `systemctl daemon-reload` 和 `systemctl start gemini-session-check.service`，首次检查约需五分钟。通过后运行 `systemctl enable --now gemini-session-check.timer`。
 
@@ -66,15 +67,15 @@
 | 生产 DNS 去向 | 键数 | 解析链 |
 |---|---:|---|
 | 日常上网 | 337 | Google / Cloudflare DoH 通过该组，未分类域名也默认走此组 |
-| 国内 | 216 | doh.pub、dns.alidns.com，包含 geosite:cn 这一键 |
-| AI-Gemini、AI-Global、AI-Coding | 86、59、57 | 分别指定出口组 |
-| AI-Media、媒体流、AI-Research | 43、42、27 | 分别指定出口组 |
+| 国内 | 230 | doh.pub、dns.alidns.com，包含 geosite:cn 这一键 |
+| AI-Gemini、AI-Global、AI-Coding | 87、59、57 | 分别指定出口组 |
+| AI-Media、媒体流、AI-Research | 43、45、27 | 分别指定出口组 |
 | 镜像拉取、AI-Claude、AI-GPT、Antigravity | 19、15、12、8 | 分别指定出口组 |
 | WebRTC | 15 | 已知 STUN 域名使用同组 DoH |
 | Gemini-Session | 4 | 会话域名及 Gemini 精确键使用同组 DoH |
 | 本地解析 | 7 | 主路由 `.1` 处理主机名、内网后缀和反查等 |
 
-`respect-rules` 关闭，海外上游地址通过 `#组名` 明确出站。默认引导与代理节点域名由 `223.5.5.5`、`119.29.29.29`、`114.114.114.114` 解析，解决代理尚未连接时如何找到节点的问题。这些查询可能被国内上游观察。LAN 明文、引导查询、客户端内置 DoH 都是评估隐私时必须考虑的路径。
+两版均关闭 `respect-rules`，海外上游地址通过 `#组名` 明确出站。生产的默认引导和代理节点域名解析使用 `223.5.5.5`、`1.12.12.12` 的 HTTPS DoH，节点解析明确指定 `#DIRECT`。公开网关模板的这两项使用 `223.5.5.5`、`119.29.29.29`、`114.114.114.114` 的普通 DNS。引导上游仍能看到它处理的查询。评估隐私时还要考虑 LAN 明文和应用自行使用的 DoH。
 
 诊断时用不同的随机探针分开看国内和国际结果。一次样本中，国内 Alibaba 探针出现广州移动，国际检测项为境外解析器。这个结果符合预期，无法推出所有查询永远不会走其他上游，也无法据此解释搜索账号定位。此前从四条接入路径各测 8 次，国际探针中观察到国内递归出口的次数从 16/32 降至 0/32。此为特定配置和时间下的历史数据。
 

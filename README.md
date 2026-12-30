@@ -66,6 +66,10 @@ flowchart LR
 4. **Android 端零 DNS 污染（`home-agent`）**  
    Android 系统「私人 DNS（DoT `:853`）」在 5G 下经常绕过 VPN 探测失败。`home-agent` 采用 **Android `VpnService` + `hev-socks5-tunnel`（内置 `mapdns`）+ EasyTier 2.6.4 `--no-tun`**：域名查询在手机本地映射为 `198.19.64.0/18` 假 IP，连结时还原为真实域名通过 SOCKS5 原样交给家中 Mint Mihomo 远程解析；同时自动用 Java `InetAddress` 预解析中转与 STUN（避开 Android 无 `/etc/resolv.conf`）、关闭 `SO_BINDTODEVICE` 兼容 Linux 4.4、持久化每设备唯一 `--machine-id` 防多设备互踢，并在保存配置时校验 `/24` 网段与自动重启。完整逐跳追踪见 [EasyTier 回家透明网关](docs/easytier-home-gateway.md)。
 
+5. **订阅更新与失败恢复**
+
+   公开版先暂存主订阅和配置，通过静态检查后重启 Mihomo，核对新进程、代理组和节点。网关模式还会检查 DNS 应答。通过后才发布客户端文件和成功快照。重启可能短暂中断连接。生产 mint 使用热重载，验收失败时整批回退。详见[更新与恢复](docs/operations.md#订阅更新与恢复)。
+
 ---
 
 ## 文档导航（从这里开始）
@@ -88,7 +92,7 @@ flowchart LR
 ```text
 .
 ├── server/                     # Mihomo 服务端生成、策略、DNS、PAC 与 systemd 单元
-│   ├── gen-config.py           # 读取本地 provider 生成服务端/客户端配置并校验
+│   ├── update.sh / gen-config.py # 暂存订阅、校验配置、验收运行状态和失败回滚
 │   ├── gateway_profile.py      # 旁路由模式规则组、DNS 策略与 TUN（含 10.100.0.0/24 排除）
 │   ├── policy.json             # 533 条公开分流规则（含 easytier-core DIRECT）
 │   ├── client-dns.conf / .nft  # dnsmasq（wlo1 + et0）与入站限制

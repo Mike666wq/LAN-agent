@@ -99,6 +99,23 @@ launchctl bootstrap "gui/$(id -u)" "$agent"
 
 认证页与 Docker 地址冲突或被守卫拦截时，参考[专用路由、端口与回退](campus-portal.md)。认证例外默认关闭。
 
+## 订阅更新与恢复
+
+先确认部署版本。公开版的恢复目录以 `.rollback-` 开头，生产 mint 使用 `.pending` 和 `manifest.json`。以下检查在服务端执行，日志和快照可能含私有信息。
+
+```bash
+systemctl list-timers mihomo-update.timer
+systemctl show mihomo-update.service -p ActiveState -p Result -p ExecMainStatus
+journalctl -u mihomo-update.service -n 50 --no-pager
+ls -A /opt/mihomo-migrate/releases
+```
+
+- **公开版**　手动更新用 `systemctl start mihomo-update.service`。主订阅和配置通过静态检查后，服务启动或重启。网关模式会检查本机核心 DNS。出现 `Previous publication restored` 表示本轮更新失败，旧文件及运行状态已恢复。若出现 `Unresolved publication` 或 `Rollback incomplete`，按[部署与恢复](deployment.md#5-备份升级和恢复)核对整组文件和服务，确认恢复后再移走遗留目录。
+- **生产 mint**　两份远程订阅与主配置一起校验。热重载后核对两份 provider 的加载时间和节点名单、规则目标及媒体备用节点。核心、LAN、组网三个 DNS 入口各查三个国内域名，每个入口至少两项成功，连续两轮达标才确认。该检查在服务器本机执行。若恢复未通过，保留 `.pending` 供重试。
+- **生产恢复命令**　暂停定时器并确认更新服务已退出后，使用 `python3 /opt/mihomo-migrate/gen-config.py --recover` 恢复未完成事务。需要撤销一次已发布的更新时，执行 `python3 /opt/mihomo-migrate/gen-config.py --rollback "$version"`，其中 `version` 为要撤销的发布目录名。命令读取该版本的 `previous/`，恢复它发布前的六个文件。两条命令均限生产版。恢复成功并完成客户端复测后再启动定时器。
+
+从实际接入的 LAN 客户端分别查询 `dig @192.168.31.60 example.org A` 和 `dig +tcp @192.168.31.60 example.org A`，确认都有 A 记录。再发起新连接，核对国内直连、日常、媒体和 Gemini 的实际出口。启用了校园认证例外时，按[门户验收](campus-portal.md)检查 TCP 80 和 801。订阅恢复与撤销客户端转发授权是两个独立操作。
+
 ## 故障定位与回退
 
 | 现象 | 按顺序核对 |
