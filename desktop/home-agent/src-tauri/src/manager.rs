@@ -327,14 +327,26 @@ impl HomeAgentManager {
 
         if let Err(err) = result {
             let mut st = self.inner.lock().unwrap();
-            st.phase = "stopped".to_string();
-            st.last_error = Some(err.clone());
-            st.privileged_active = false;
-            st.child = None;
-            st.poller_gen += 1;
+            if st.poller_gen == gen {
+                st.phase = "stopped".to_string();
+                st.last_error = Some(err.clone());
+                st.privileged_active = false;
+                st.child = None;
+                st.poller_gen += 1;
+            }
             drop(st);
             self.append_log(&format!("启动失败: {err}"));
             return Err(err);
+        }
+
+        // Handle cancellation race if Stop/Save ran while waiting on the OS admin prompt.
+        let cancelled = {
+            let st = self.inner.lock().unwrap();
+            st.poller_gen != gen
+        };
+        if cancelled {
+            let _ = fs::write(self.state_dir.join("stop.flag"), "stop\n");
+            return Ok(());
         }
 
         self.spawn_poller(gen, cfg, cli_bin, rpc_portal);
@@ -405,10 +417,20 @@ impl HomeAgentManager {
         rpc_portal: &str,
     ) -> Result<(), String> {
         fs::create_dir_all(&self.state_dir).map_err(|e| format!("创建状态目录失败: {e}"))?;
-        let stop_file = self.state_dir.join("stop.flag");
-        let _ = fs::remove_file(&stop_file);
-        let _ = fs::remove_file(self.state_dir.join("dns_active.flag"));
-        for fname in ["easytier.log", "easytier.out.log", "easytier.err.log"] {
+        // Remove stale files first so leftover root-owned files never silently block writes.
+        for fname in [
+            "stop.flag",
+            "dns_active.flag",
+            "helper.pid",
+            "helper.status",
+            "helper.err.log",
+            "easytier.log",
+            "easytier.out.log",
+            "easytier.err.log",
+        ] {
+            let _ = fs::remove_file(self.state_dir.join(fname));
+        }
+        for fname in ["easytier.log", "easytier.out.log", "easytier.err.log", "helper.err.log"] {
             let _ = fs::write(self.state_dir.join(fname), "");
         }
         let status_file = self.state_dir.join("helper.status");
@@ -430,15 +452,14 @@ impl HomeAgentManager {
                 let _ = fs::remove_file(&secret_file);
                 return Err(format!("缺少 macOS 提权脚本: {}", helper.display()));
             }
-            let shell_cmd = format!(
-                "nohup /bin/bash {} {} {} {} {} {} {} >/dev/null 2>&1 &",
-                sh_quote(&helper.to_string_lossy()),
-                sh_quote(&self.state_dir.to_string_lossy()),
+            let shell_cmd = build_macos_launch_shell(
+                &helper,
+                &self.state_dir,
                 parent_pid,
-                sh_quote(&core_bin.to_string_lossy()),
-                sh_quote(&cli_bin.to_string_lossy()),
-                sh_quote(cfg.gateway_et_ip.trim()),
-                sh_quote(rpc_portal)
+                &core_bin,
+                &cli_bin,
+                cfg.gateway_et_ip.trim(),
+                rpc_portal,
             );
             let osa_script = format!(
                 "do shell script \"{}\" with administrator privileges",
@@ -460,6 +481,7 @@ impl HomeAgentManager {
                 }
                 return Err(format!("管理员授权启动失败: {err}"));
             }
+            self.append_log("管理员授权成功，TUN 助手已启动，正在等待 EasyTier 连接与 DNS 接管...");
             self.inner.lock().unwrap().privileged_active = true;
             return Ok(());
         }
@@ -538,8 +560,11 @@ impl HomeAgentManager {
                 if status.trim() == "stopped" || status.trim().starts_with("error:") {
                     break;
                 }
-                if !self.state_dir.join("helper.pid").is_file() {
-                    break;
+                let pid_path = self.state_dir.join("helper.pid");
+                match read_pid_file(&pid_path) {
+                    Some(pid) if !is_pid_alive(pid) => break,
+                    None => break,
+                    Some(_) => {}
                 }
                 thread::sleep(Duration::from_millis(200));
             }
@@ -673,8 +698,8 @@ subprocess.run(["killall", "-HUP", "mDNSResponder"], check=False)
                     }
                 }
 
-                // Tail helper log + EasyTier stdout + stderr so errors always surface in UI Logs
-                for fname in ["easytier.log", "easytier.out.log", "easytier.err.log"] {
+                // Tail helper log + helper launch stderr + EasyTier stdout/stderr so errors always surface in UI Logs
+                for fname in ["helper.err.log", "easytier.log", "easytier.out.log", "easytier.err.log"] {
                     let log_path = state_dir.join(fname);
                     if !log_path.is_file() {
                         continue;
@@ -689,7 +714,11 @@ subprocess.run(["killall", "-HUP", "mDNSResponder"], check=False)
                                     let mut st = inner.lock().unwrap();
                                     st.log_offsets
                                         .insert(fname.to_string(), prev_offset + buf.len() as u64);
-                                    let prefix = if fname == "easytier.err.log" { "[easytier] " } else { "" };
+                                    let prefix = match fname {
+                                        "easytier.err.log" => "[easytier] ",
+                                        "helper.err.log" => "[helper] ",
+                                        _ => "",
+                                    };
                                     for ln in text.lines() {
                                         let tr = ln.trim();
                                         if !tr.is_empty() {
@@ -708,6 +737,7 @@ subprocess.run(["killall", "-HUP", "mDNSResponder"], check=False)
                     .trim()
                     .to_string();
                 let dns_active = state_dir.join("dns_active.flag").is_file();
+                let helper_pid = read_pid_file(&state_dir.join("helper.pid"));
 
                 let mut exited_error: Option<String> = None;
                 {
@@ -722,6 +752,19 @@ subprocess.run(["killall", "-HUP", "mDNSResponder"], check=False)
                             exited_error = Some(format!("TUN 助手启动异常 ({helper_status})，请查看日志"));
                         } else if helper_status == "stopped" && tick > 2 {
                             exited_error = Some("TUN 助手已退出，DNS 已自动恢复".to_string());
+                        } else if helper_status == "starting" || helper_status.is_empty() {
+                            if let Some(pid) = helper_pid {
+                                if tick >= 1 && !is_pid_alive(pid) {
+                                    exited_error = Some(
+                                        "TUN 助手启动后意外退出（未进入运行态），请查看日志排查。".to_string(),
+                                    );
+                                }
+                            }
+                            if exited_error.is_none() && tick >= 15 {
+                                exited_error = Some(
+                                    "TUN 助手启动超时（45 秒仍未就绪），请查看日志或切换「仅本地代理」验证。".to_string(),
+                                );
+                            }
                         }
                         st.dns_active = dns_active;
                     } else if let Some(child) = st.child.as_mut() {
@@ -875,13 +918,36 @@ fn run_cli(cli_bin: &Path, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
+fn read_pid_file(path: &Path) -> Option<u32> {
+    fs::read_to_string(path).ok()?.trim().parse::<u32>().ok()
+}
+
+fn is_pid_alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        return Command::new("ps")
+            .args(["-p", &pid.to_string(), "-o", "pid="])
+            .output()
+            .map(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+            .unwrap_or(false);
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        true
+    }
+}
+
 fn detect_stale_dns(state_dir: &Path) -> bool {
     let has_flag = state_dir.join("dns_active.flag").is_file()
         || state_dir.join("dns_backup.json").is_file();
     if !has_flag {
         return false;
     }
-    !state_dir.join("helper.pid").is_file()
+    match read_pid_file(&state_dir.join("helper.pid")) {
+        Some(pid) => !is_pid_alive(pid),
+        None => true,
+    }
 }
 
 fn write_private_file(path: &Path, content: &str) -> Result<(), String> {
@@ -941,6 +1007,31 @@ fn format_bytes(bytes: f64) -> String {
 }
 
 #[allow(dead_code)]
+fn build_macos_launch_shell(
+    helper: &Path,
+    state_dir: &Path,
+    parent_pid: u32,
+    core_bin: &Path,
+    cli_bin: &Path,
+    gateway_et_ip: &str,
+    rpc_portal: &str,
+) -> String {
+    let err_log = state_dir.join("helper.err.log");
+    let pid_file = state_dir.join("helper.pid");
+    let helper_q = sh_quote(&helper.to_string_lossy());
+    let state_q = sh_quote(&state_dir.to_string_lossy());
+    let core_q = sh_quote(&core_bin.to_string_lossy());
+    let cli_q = sh_quote(&cli_bin.to_string_lossy());
+    let gw_q = sh_quote(gateway_et_ip);
+    let rpc_q = sh_quote(rpc_portal);
+    let err_q = sh_quote(&err_log.to_string_lossy());
+    let pid_q = sh_quote(&pid_file.to_string_lossy());
+    format!(
+        "/bin/mkdir -p {state_q}; : > {err_q}; /usr/bin/nohup /bin/bash {helper_q} {state_q} {parent_pid} {core_q} {cli_q} {gw_q} {rpc_q} </dev/null >>{err_q} 2>&1 & HPID=$!; echo \"$HPID\" > {pid_q}; /bin/sleep 0.5; if ! kill -0 \"$HPID\" 2>/dev/null; then echo 'TUN 助手启动后立即退出：' >&2; /usr/bin/tail -n 20 {err_q} >&2; exit 1; fi"
+    )
+}
+
+#[allow(dead_code)]
 fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
@@ -948,4 +1039,27 @@ fn sh_quote(s: &str) -> String {
 #[allow(dead_code)]
 fn osa_escape(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn macos_launch_shell_captures_stderr_and_verifies_pid() {
+        let cmd = build_macos_launch_shell(
+            Path::new("/Applications/Home Agent.app/Contents/Resources/scripts/tun-helper.sh"),
+            Path::new("/Users/a b/Library/Application Support/top.lanagent.homeagent/state"),
+            12345,
+            Path::new("/Applications/Home Agent.app/Contents/Resources/easytier/easytier-core"),
+            Path::new("/Applications/Home Agent.app/Contents/Resources/easytier/easytier-cli"),
+            "10.100.0.2",
+            "127.0.0.1:15889",
+        );
+        assert!(cmd.contains("</dev/null"));
+        assert!(cmd.contains("helper.err.log"));
+        assert!(cmd.contains("helper.pid"));
+        assert!(cmd.contains("kill -0 \"$HPID\""));
+        assert!(!cmd.contains(">/dev/null 2>&1"));
+    }
 }

@@ -1,6 +1,6 @@
 {
   "name": "home-agent-desktop",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "private": true,
   "description": "Cross-platform EasyTier transparent home gateway client (macOS / Windows)",
   "scripts": {
